@@ -89,6 +89,40 @@ func (s *Service) ListViews(ctx context.Context, viewerID int64, f ListFilter) (
 	return out, nil
 }
 
+// State is the part of an auction that changes and is the same for every viewer.
+type State struct {
+	ID            int64
+	CurrentPrice  int64
+	MinNextBid    int64
+	TopBidderName string // "" while there are no bids
+	TimeBand      Band
+	Status        string
+}
+
+// ListStates returns the auctions with the given ids in any status and, when
+// withActive is set, every active auction as well.
+func (s *Service) ListStates(ctx context.Context, ids []int64, withActive bool) ([]State, error) {
+	rows, err := db.New(s.pool).ListAuctionStates(ctx, db.ListAuctionStatesParams{Ids: ids, WithActive: withActive})
+	if err != nil {
+		return nil, fmt.Errorf("list auction states: %w", err)
+	}
+	out := make([]State, 0, len(rows))
+	for _, r := range rows {
+		st := State{
+			ID:           r.ID,
+			CurrentPrice: r.CurrentPrice,
+			MinNextBid:   s.rules.MinNextBid(r.TopBidderID != nil, r.StartPrice, r.CurrentPrice),
+			TimeBand:     s.rules.Bands.Of(time.Duration(r.RemainingMs) * time.Millisecond),
+			Status:       r.Status,
+		}
+		if r.TopBidderName != nil {
+			st.TopBidderName = *r.TopBidderName
+		}
+		out = append(out, st)
+	}
+	return out, nil
+}
+
 func (s *Service) newView(r db.GetAuctionViewRow) View {
 	hasBids := r.TopBidderID != nil
 	return View{

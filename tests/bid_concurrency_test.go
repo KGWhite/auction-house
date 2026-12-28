@@ -23,7 +23,7 @@ func TestMain(m *testing.M) { os.Exit(testutil.Run(m)) }
 func newService(t *testing.T) (*pgxpool.Pool, *auction.Service) {
 	t.Helper()
 	pool := testutil.Pool(t)
-	return pool, auction.NewService(pool, auction.RulesFromConfig(config.Default()))
+	return pool, auction.NewService(pool, auction.RulesFromConfig(config.Default()), nil)
 }
 
 func newRand(t *testing.T) *rand.Rand {

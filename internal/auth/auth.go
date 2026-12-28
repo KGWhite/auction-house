@@ -6,9 +6,11 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -196,6 +198,34 @@ func CreateSession(ctx context.Context, q *db.Queries, userID int64, ttl time.Du
 		return "", fmt.Errorf("create session: %w", err)
 	}
 	return token, nil
+}
+
+// SessionKey identifies the session of token without giving access to it.
+func SessionKey(token string) string {
+	h := hashToken(token)
+	return hex.EncodeToString(h[:])
+}
+
+// EndedSessions returns those of the given session keys whose session has been
+// logged out or has expired.
+func (s *Service) EndedSessions(ctx context.Context, keys []string) ([]string, error) {
+	hashes := make([][]byte, 0, len(keys))
+	for _, k := range keys {
+		h, err := hex.DecodeString(k)
+		if err != nil {
+			return nil, fmt.Errorf("session key: %w", err)
+		}
+		hashes = append(hashes, h)
+	}
+	rows, err := db.New(s.pool).ListValidSessions(ctx, hashes)
+	if err != nil {
+		return nil, fmt.Errorf("list valid sessions: %w", err)
+	}
+	valid := make(map[string]bool, len(rows))
+	for _, h := range rows {
+		valid[hex.EncodeToString(h)] = true
+	}
+	return slices.DeleteFunc(slices.Clone(keys), func(k string) bool { return valid[k] }), nil
 }
 
 // hashToken needs no salt or slow hash: tokens are 256 random bits.

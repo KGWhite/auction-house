@@ -7,9 +7,11 @@ import { FilterBar } from './components/FilterBar'
 import { InboxPanel } from './components/InboxPanel'
 import { StatusBar } from './components/StatusBar'
 import { secondsAgo } from './format'
+import { useLiveUpdates, withLatest } from './live'
 import type { Filters, Session, User, Viewer } from './types'
 
-const POLL_MS = 2000
+// Only while the event stream is down.
+const POLL_MS = 5000
 
 function useNow(intervalMs: number): number {
   const [now, setNow] = useState(() => Date.now())
@@ -41,7 +43,9 @@ export default function App() {
     impersonatedId !== null ? { id: impersonatedId, impersonated: true } : player ? { id: player.id, impersonated: false } : null
 
   // The bracket filter defaults to the acting player's own bracket.
-  const ownBracket = (impersonatedId !== null ? users.find((u) => u.id === impersonatedId) : player)?.level_bracket
+  const actor = impersonatedId !== null ? users.find((u) => u.id === impersonatedId) : player
+  const ownBracket = actor?.level_bracket
+  const viewerName = actor?.name ?? null
   useEffect(() => {
     setFilters((f) => ({ ...f, bracket: ownBracket ?? 'all' }))
   }, [viewer?.id, ownBracket])
@@ -51,18 +55,21 @@ export default function App() {
   }
   const logout = useMutation({ mutationFn: api.logout, onSuccess: () => setPlayer(null) })
 
+  const live = useLiveUpdates(sessionQuery.isSuccess, viewer, viewerName)
+  const refetchInterval = live ? false : POLL_MS
+
   const meQuery = useQuery({
     queryKey: ['me', viewer],
     queryFn: () => api.me(viewer!),
     enabled: viewer !== null,
-    refetchInterval: POLL_MS,
+    refetchInterval,
   })
 
   const auctionsQuery = useQuery({
     queryKey: ['auctions', viewer, filters],
-    queryFn: () => api.auctions(viewer, filters),
+    queryFn: async () => withLatest(await api.auctions(viewer, filters), viewerName, filters.sort),
     enabled: sessionQuery.isSuccess,
-    refetchInterval: POLL_MS,
+    refetchInterval,
     placeholderData: keepPreviousData,
   })
 
@@ -70,7 +77,7 @@ export default function App() {
     queryKey: ['inbox', viewer],
     queryFn: () => api.inbox(viewer!),
     enabled: viewer !== null,
-    refetchInterval: POLL_MS,
+    refetchInterval,
   })
 
   // The session ended (expired, or logged out in another tab): ask who we are,
@@ -81,6 +88,14 @@ export default function App() {
   }, [sessionEnded, queryClient])
 
   const now = useNow(1000)
+  // Nothing is fetched while waiting for the supply, so count down here.
+  const me = meQuery.data && {
+    ...meQuery.data,
+    supply: {
+      ...meQuery.data.supply,
+      wait_seconds: Math.max(0, meQuery.data.supply.wait_seconds - secondsAgo(meQuery.dataUpdatedAt, now)),
+    },
+  }
   const updatedAgo = auctionsQuery.dataUpdatedAt > 0 ? secondsAgo(auctionsQuery.dataUpdatedAt, now) : null
   const failed = sessionQuery.isError || (meQuery.isError && !sessionEnded) || auctionsQuery.isError || logout.isError
 
@@ -89,7 +104,7 @@ export default function App() {
       <StatusBar
         player={player}
         viewer={viewer}
-        me={viewer ? meQuery.data : undefined}
+        me={viewer ? me : undefined}
         devMode={devMode}
         users={users}
         impersonatedId={impersonatedId}
@@ -104,7 +119,7 @@ export default function App() {
           </div>
         )}
         {sessionQuery.isSuccess && viewer === null && <AuthPanel onLoggedIn={setPlayer} />}
-        <FilterBar filters={filters} secondsSinceUpdate={updatedAgo} onChange={setFilters} />
+        <FilterBar filters={filters} live={live} secondsSinceUpdate={updatedAgo} onChange={setFilters} />
         <AuctionTable auctions={auctionsQuery.data ?? []} me={meQuery.data} viewer={viewer} />
         {viewer && <InboxPanel items={inboxQuery.data ?? []} />}
       </main>

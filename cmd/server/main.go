@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	"auctionhouse/internal/config"
 	"auctionhouse/internal/db"
 	"auctionhouse/internal/httpapi"
+	"auctionhouse/internal/notify"
 )
 
 func main() {
@@ -31,17 +33,26 @@ func main() {
 	}
 	defer pool.Close()
 
-	svc := auction.NewService(pool, auction.RulesFromConfig(cfg))
+	pub := notify.NewPublisher(pool, log.Default())
+	svc := auction.NewService(pool, auction.RulesFromConfig(cfg), pub)
+	api := httpapi.New(cfg, pool, svc, pub, log.Default())
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           httpapi.New(cfg, pool, svc, log.Default()),
+		Handler:           api,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      30 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
 
+	// The publisher outlives the last request, so that no accepted bid goes unannounced.
+	pubCtx, stopPub := context.WithCancel(context.Background())
+	var background sync.WaitGroup
+	background.Go(func() { pub.Run(pubCtx) })
+	background.Go(func() { api.Run(ctx) })
+	stopped := make(chan struct{})
 	go func() {
+		defer close(stopped)
 		<-ctx.Done()
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -55,5 +66,8 @@ func main() {
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}
+	<-stopped
+	stopPub()
+	background.Wait()
 	log.Println("server: stopped")
 }

@@ -133,3 +133,18 @@ SELECT a.status,
 FROM auctions a
 JOIN users u ON u.id = sqlc.arg(user_id)
 WHERE a.id = sqlc.arg(auction_id);
+
+-- What every viewer sees of an auction and what can change: the auctions with
+-- the given ids in any status, plus all active ones when with_active is set.
+-- name: ListAuctionStates :many
+SELECT a.id,
+       a.start_price,
+       a.current_price,
+       a.top_bidder_id,
+       a.status,
+       tb.name AS top_bidder_name,
+       GREATEST(0, floor(EXTRACT(EPOCH FROM (a.end_at - now())) * 1000))::bigint AS remaining_ms
+FROM auctions a
+LEFT JOIN users tb ON tb.id = a.top_bidder_id
+WHERE a.id = ANY (sqlc.arg(ids)::bigint[])
+   OR (sqlc.arg(with_active)::boolean AND a.status = 'active');

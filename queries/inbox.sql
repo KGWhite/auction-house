@@ -3,9 +3,6 @@ INSERT INTO inbox (user_id, item_id, auction_id, message)
 VALUES ($1, $2, $3, $4)
 RETURNING *;
 
--- name: CountInbox :one
-SELECT count(*) FROM inbox WHERE user_id = $1;
-
 -- name: ListInbox :many
 SELECT ib.id,
        ib.message,

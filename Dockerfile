@@ -56,6 +56,11 @@ COPY web/ ./
 RUN npm run build
 
 FROM nginx:1.29-alpine AS web
+# Every open page holds two connections (browser and server); the default of
+# 1024 per worker process would allow only about 500 viewers each.
+RUN sed -i -e 's/worker_connections .*;/worker_connections 16384;/' \
+      -e 's/^events {/worker_rlimit_nofile 32768;\nevents {/' /etc/nginx/nginx.conf \
+    && nginx -t && grep -q 'worker_connections 16384;' /etc/nginx/nginx.conf
 COPY docker/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=webbuild /web/dist /usr/share/nginx/html
 EXPOSE 80
