@@ -4,7 +4,7 @@ import { itemTypeLabel } from '../labels'
 
 export function InboxPanel({ items }: { items: InboxItem[] }) {
   return (
-    <section className="rounded-lg bg-white shadow-sm ring-1 ring-slate-200">
+    <section id="inbox" className="rounded-lg bg-white shadow-sm ring-1 ring-slate-200">
       <h2 className="border-b border-slate-100 px-4 py-3 text-base font-semibold">包裹</h2>
       {items.length === 0 ? (
         <p className="px-4 py-6 text-center text-sm text-slate-400">目前沒有物品，去拍賣行得標吧！</p>

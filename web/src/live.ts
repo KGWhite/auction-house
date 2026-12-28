@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import type { Auction, AuctionChange, Filters, Me, SortKey, TimeBand, Viewer } from './types'
 
@@ -99,9 +99,20 @@ function receive(queryClient: QueryClient, viewer: Viewer | null, viewerName: st
 /**
  * Keeps the query cache up to date from the server's event stream while the page
  * is visible. Returns whether the stream is up; the caller polls while it is not.
+ * onChanges gets every pushed auction change, whatever the list currently shows.
  */
-export function useLiveUpdates(enabled: boolean, viewer: Viewer | null, viewerName: string | null): boolean {
+export function useLiveUpdates(
+  enabled: boolean,
+  viewer: Viewer | null,
+  viewerName: string | null,
+  onChanges: (changes: AuctionChange[]) => void,
+): boolean {
   const queryClient = useQueryClient()
+  // Kept in a ref so that a new callback does not reopen the stream.
+  const onChangesRef = useRef(onChanges)
+  useEffect(() => {
+    onChangesRef.current = onChanges
+  }, [onChanges])
   const [live, setLive] = useState(false)
   const path = eventsPath(viewer)
   const viewerId = viewer?.id
@@ -137,7 +148,9 @@ export function useLiveUpdates(enabled: boolean, viewer: Viewer | null, viewerNa
             attempt = 0
             setLive(true)
           }
-          receive(queryClient, viewer, viewerName, name, JSON.parse((e as MessageEvent<string>).data))
+          const data: unknown = JSON.parse((e as MessageEvent<string>).data)
+          receive(queryClient, viewer, viewerName, name, data)
+          if (name === 'auctions') onChangesRef.current((data as { auctions: AuctionChange[] }).auctions)
         })
       }
     }
