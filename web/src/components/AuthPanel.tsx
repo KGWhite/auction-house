@@ -50,7 +50,7 @@ export function AuthPanel({ onLoggedIn }: { onLoggedIn: (player: User) => void }
             minLength={isLogin ? undefined : 8}
             required
           />
-          {!isLogin && <span className="mt-1 block text-xs text-slate-500">至少 8 個字</span>}
+          <span className="mt-1 block text-xs text-slate-500">{isLogin ? '忘記密碼？請聯絡管理員重設' : '至少 8 個字'}</span>
         </label>
         {submit.isError && (
           <p role="alert" className="text-red-600">

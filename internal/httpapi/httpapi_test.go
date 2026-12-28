@@ -41,6 +41,8 @@ func newHarness(t *testing.T, mutate ...func(*config.Config)) *harness {
 	pool := testutil.Pool(t)
 	cfg := config.Default()
 	cfg.AppEnv = "dev" // most tests act as players through the dev header
+	// All test requests come from one address.
+	cfg.RateLimitAPI, cfg.RateLimitAuth, cfg.RateLimitRegister, cfg.LivePerIP = 0, 0, 0, 0
 	for _, m := range mutate {
 		m(&cfg)
 	}

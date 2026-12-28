@@ -30,3 +30,29 @@ DELETE FROM sessions WHERE token_hash = $1;
 
 -- name: DeleteExpiredSessions :execrows
 DELETE FROM sessions WHERE expires_at <= now();
+
+-- Creates the session only while the password is still the one that was checked.
+-- The lock makes a concurrent password change wait, or this statement wait for it.
+-- name: CreateSessionForPassword :execrows
+INSERT INTO sessions (token_hash, user_id, expires_at)
+SELECT sqlc.arg(token_hash)::bytea, c.user_id, now() + sqlc.arg(ttl_ms)::bigint * interval '1 millisecond'
+FROM user_credentials c
+WHERE c.user_id = sqlc.arg(user_id) AND c.password_hash = sqlc.arg(password_hash)
+FOR SHARE OF c;
+
+-- name: GetPasswordHash :one
+SELECT password_hash FROM user_credentials WHERE user_id = $1;
+
+-- Affects 0 rows when the password is no longer the old one.
+-- name: ReplacePasswordHash :execrows
+UPDATE user_credentials
+SET password_hash = sqlc.arg(new_hash)
+WHERE user_id = sqlc.arg(user_id) AND password_hash = sqlc.arg(old_hash);
+
+-- name: SetPasswordHash :exec
+INSERT INTO user_credentials (user_id, password_hash)
+VALUES ($1, $2)
+ON CONFLICT (user_id) DO UPDATE SET password_hash = excluded.password_hash;
+
+-- name: DeleteUserSessions :many
+DELETE FROM sessions WHERE user_id = $1 RETURNING token_hash;

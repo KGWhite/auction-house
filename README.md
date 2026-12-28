@@ -8,7 +8,7 @@
 - 測試：testcontainers-go（真實 PostgreSQL）、`go test -race`、k6
 - **全部在 Docker 內執行**：主機只需要 Docker 與 `make`，不用安裝 Go、Node、goose、sqlc、k6、C 編譯器或 PostgreSQL。
 
-不在本里程碑範圍：Redis、訊息佇列、依 IP 限流、ORM。
+不在本里程碑範圍：Redis、訊息佇列、ORM。
 
 ## 從零啟動
 
@@ -55,9 +55,20 @@ SUPPLY_INTERVAL=1m
 ### 正式環境
 
 - `APP_ENV` 沒有設定時就是 `prod`：扮演玩家的標頭無效，`make seed` 也不會建立密碼公開的種子玩家。
-- 對外必須是 HTTPS：session cookie 帶有 `Secure`，瀏覽器只允許 `localhost` 例外。請在 `web` 前面放 TLS 反向代理，並保留原本的 `Host` 標頭。
-- 登入只限制每個名稱的嘗試次數，還沒有依 IP 限流，公開前請在最外層代理對 `/api/login` 與 `/api/register` 設定。
-- `/api/events` 是長連線：最外層代理不可緩衝它的回應，閒置逾時要大於 15 秒。建議在最外層啟用 HTTP/2，瀏覽器才不受每個網站 6 條連線的限制。
+需要一台 Linux 主機（Docker Compose 2.24.4 以上）、一個網域，以及對外開放的 80 與 443 埠（TCP；443 另開 UDP 可使用 HTTP/3）。
+
+```bash
+cp .env.prod.example .env    # 填入 SITE_DOMAIN 與 POSTGRES_PASSWORD
+make up                      # 多啟動一個 caddy，自動申請與更新 Let's Encrypt 憑證
+make seed                    # 物品模板與第一輪拍賣，不建立種子玩家
+```
+
+- 網域的 DNS（A，有 IPv6 時加上 AAAA）要先指向主機，否則憑證申請會失敗。想先在本機試，把 `SITE_DOMAIN` 設為 `localhost`，瀏覽器會警告憑證不受信任。
+- 對外只剩 80 與 443；PostgreSQL 與 API 不再開放埠，`APP_ENV` 固定為 `prod`。
+- `POSTGRES_PASSWORD` 只在第一次建立資料庫時生效，已有資料時要在資料庫內自行更改。
+- 忘記密碼：確認是本人後執行 `make reset-password NAME=玩家名稱`，把印出的新密碼交給對方，並請對方登入後自行更改。
+- 使用自己的反向代理而不用 Caddy 時：`web` 只能讓該代理連到，並掛載 `docker/nginx-behind-proxy.conf`（否則所有玩家會被當成同一個 IP 而一起被限流）。
+  代理要保留 `Host`、把客戶端位址放在 `X-Forwarded-For` 的最後一個，不可緩衝 `/api/events`，閒置逾時要大於 15 秒。
 - `DATABASE_URL` 必須直接連到 PostgreSQL，或經由 session 模式的連線池：LISTEN 在 transaction 模式的 PgBouncer 下無法運作。
 
 ## 設定（環境變數）
@@ -71,6 +82,11 @@ SUPPLY_INTERVAL=1m
 | `SUPPLY_INTERVAL` | `4h` | 每隔多久可以領一次補給（沒領不累積；新玩家也要先等一次） |
 | `SUPPLY_GOLD_BASE` / `SUPPLY_GOLD_PER_LEVEL` | `500` / `100` | 每次補給 = 基本值 + 每級加給 × 等級（1 級 600、55 級 6000） |
 | `SESSION_TTL` | `720h` | 登入有效時間 |
+| `RATE_LIMIT_API` | `50` | 每個 IP 每秒的請求數，可短暫累積到 200 個（以下四項設為 0 即停用） |
+| `RATE_LIMIT_AUTH` | `30` | 每個 IP 每 5 分鐘的登入、註冊、改密碼嘗試次數 |
+| `RATE_LIMIT_REGISTER` | `5` | 每個 IP 每小時可建立的新玩家數 |
+| `LIVE_PER_IP` | `100` | 每個 IP 同時開啟的即時更新連線數 |
+| `TRUSTED_PROXIES` | 無（compose 設為私有網段） | 只相信來自這些網段的 `X-Real-IP` |
 | `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | `auction` | 容器內的 `DATABASE_URL` 由這三個組成 |
 | `BID_INCREMENT_PERCENT` / `BID_INCREMENT_MIN` | `5` / `10` | 最低下一口價 = 現價 + max(ceil(現價×%), 最小增額) |
 | `BAND_VERY_SHORT` … `BAND_LONG` | `2m 5m 10m 20m` | 時間區間門檻 |
@@ -94,6 +110,7 @@ SUPPLY_INTERVAL=1m
 | `make test-tc` | 同樣的測試，但改用 testcontainers-go 啟動自己的 `postgres:16`（經 Docker socket） |
 | `make web-test` | 前端型別檢查與單元測試 |
 | `make reconcile` | 檢查所有不變量，違反時以非零狀態結束 |
+| `make reset-password NAME=玩家` | 給忘記密碼的玩家一組新的隨機密碼，並登出所有裝置 |
 | `make demo-race` | 不安全出價示範，印出被打破的不變量 |
 | `make k6-smoke` | 50 VU 對同一場拍賣出價 30 秒，之後自動 reconcile |
 
@@ -153,15 +170,18 @@ make demo-race
 ```
 Dockerfile        多階段建置：server、worker、tools、web
 docker-compose.yml 服務與開發工具容器（profiles: tools、dev、bench）
-docker/           nginx.conf、migrate.sh
+docker-compose.prod.yml 公開上線時加上 HTTPS（caddy）並關閉其他埠
+docker/           nginx.conf、Caddyfile、migrate.sh
 cmd/server/       API 伺服器
 cmd/worker/       背景工作者（結算與刷新）
 cmd/reconcile/    帳本對帳工具（共用 internal/invariants 的檢查）
 cmd/demo-race/    故意不安全的出價示範（教學用）
 cmd/seed/         種子資料
+cmd/resetpw/      管理者重設玩家密碼
 cmd/k6prep/       k6 煙霧測試的獨立資料庫準備工具
 internal/auction/ 拍賣規則、出價、結算、檢視
 internal/auth/    註冊、登入與伺服器端 session
+internal/ratelimit/ 依 IP 限流
 internal/wallet/  金幣凍結、解凍、扣款與帳本
 internal/supply/  定期金幣補給
 internal/notify/  以 LISTEN/NOTIFY 通知各 server 有哪些變動
@@ -193,12 +213,14 @@ docs/             decisions.md（設計決策）、benchmarks.md（基準數字�
 | `GET /api/events` | 即時更新（SSE）：`auctions` 給所有人，`me` 只給本人。dev 可用 `?dev_user_id=` 扮演玩家 |
 | `POST /api/auctions/{id}/bids` | 出價 `{"amount": 1103}`，標頭 `Idempotency-Key` 必填 |
 | `GET /api/me`、`/api/me/inbox`、`/api/me/ledger` | 玩家資料、包裹、帳本（最新在前，`limit` / `before_id` 分頁） |
+| `POST /api/me/password` | 更改密碼 `{"current_password": "...", "new_password": "..."}`，成功回 204 並換發 session，其餘 session 全部失效 |
 | `POST /api/me/supply` | 領取補給，回傳 `{"amount": 600}`；時間未到回 `supply_not_ready` 409。下次金額與剩餘秒數在 `GET /api/me` 的 `supply` |
 | `POST /api/dev/refresh` | 立即刷新一輪（dev） |
 
 出價錯誤：`bid_too_low` 409（附 `min_next_bid`）、`already_top_bidder` 409、`auction_ended` 410、
 `insufficient_gold` / `level_bracket_mismatch` / `idempotency_key_reused` 422、`auction_not_found` 404、缺少冪等鍵 400、未登入 401。
-登入與註冊錯誤：`invalid_credentials` 401、`too_many_attempts` 429、`name_taken` 409、`invalid_name` / `invalid_password` 400、`server_busy` 503。
+登入與註冊錯誤：`invalid_credentials` 401、`too_many_attempts` 429、`name_taken` 409、`invalid_name` / `invalid_password` 400、`server_busy` 503；改密碼時目前密碼錯誤為 `wrong_password` 403。
+限流：`rate_limited`、`too_many_registrations` 429，附 `Retry-After` 標頭（秒）。
 錯誤格式：`{"error": {"code": "bid_too_low", "message": "...", "min_next_bid": 1103}}`。
 
 ## 基準測試

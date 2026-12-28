@@ -93,7 +93,7 @@
 26. **拍賣列表與單場回應多一個 `has_bids`**（規格欄位清單已包含）。已結算／流標的拍賣不出現在列表，但仍可由 `GET /api/auctions/{id}` 取得。
 27. **錯誤碼**：`bid_too_low`、`already_top_bidder`、`auction_ended`、`insufficient_gold`、`level_bracket_mismatch`、
     `auction_not_found`、`missing_idempotency_key`、`idempotency_key_reused`、`invalid_request`、`unauthorized`、`invalid_credentials`、`too_many_attempts`、`name_taken`、
-    `invalid_name`、`invalid_password`、`server_busy`、`supply_not_ready`、`cross_origin`、`not_found`、`internal_error`。
+    `invalid_name`、`invalid_password`、`server_busy`、`wrong_password`、`rate_limited`、`too_many_registrations`、`supply_not_ready`、`cross_origin`、`not_found`、`internal_error`。
     HTTP 方法不符的請求也回 JSON 格式的 404（沒有 405）。
 28. **帳本分頁**：以 `before_id`（keyset）分頁，`limit` 預設 50、最大 200；回應含 `next_before_id`（沒有下一頁時為 null）。
 
@@ -152,7 +152,7 @@
     只有一個成功；帳本再以 `('supply', supply_count)` 的唯一鍵作為最後防線。重送只會得到 409，不需要冪等鍵。
     只鎖玩家自己的列，不影響其他玩家出價，也不會和出價或結算死結。時間由資料庫時鐘判斷。
 48. **大量註冊刷金幣**：金幣和物品都不能在玩家之間轉移（得標金額歸系統），所以分身的金幣不會流到主帳號。
-    新帳號也要先等一個間隔才能領。剩下的風險是用分身的金幣哄抬價格，這要靠註冊的依 IP 限流處理。
+    新帳號也要先等一個間隔才能領。剩下的風險是用分身的金幣哄抬價格，由註冊的依 IP 限流處理（見「公開上線」）。
     **如果之後加入玩家之間的交易或由玩家上架拍賣，這個前提就不成立，必須重新評估。**
 
 ## 高併發
@@ -185,3 +185,26 @@
     重連間隔由 1 秒倍增到 30 秒並加上隨機，避免伺服器重啟時同時湧入；斷線期間每 5 秒輪詢。伺服器每 15 秒送 `ping`，40 秒沒有任何事件即視為斷線。
 58. **看不見的分頁會關閉連線**：HTTP/1.1 下瀏覽器對同一網站只開 6 條連線，由所有分頁共用；若背景分頁也佔用，第 7 個分頁就完全載入不了。
 59. **包裹仍未分頁**：現在只在載入、重連與得標時才抓取，不再每 2 秒整份重抓。物品很多時仍應加上分頁。
+
+## 公開上線
+
+60. **限流在 server 內做，不在 nginx 或 Caddy**：註冊只計算成功建立的帳號（名稱重複、格式錯誤會退還額度），代理看不出這個差別；
+    也能回傳一致的 JSON 錯誤與 `Retry-After`，並且有測試。計數在各 server 行程的記憶體中，多台時每台各算各的，上限等於乘上台數；重啟即歸零。
+    每種限制最多記 100,000 個位址，滿了只淘汰最不需要的項目，不整份清空，否則攻擊者可以藉此重置所有限制。
+61. **數值**（每個 IP）：建立玩家每小時 5 個；登入、註冊、改密碼合計每 5 分鐘 30 次；所有請求每秒 50 個、可短暫累積到 200 個；即時連線 100 條。
+    家庭、學校和行動網路常共用一個 IP，所以一般請求和連線放得很寬，只擋洪水式的請求；註冊最緊，因為分身可以哄抬價格。
+    這只提高大量註冊的成本，擁有許多 IP 的人仍可繞過；要更嚴格就需要 email／手機驗證或 CAPTCHA。
+    IPv6 以 /64 為單位計算，因為一個用戶通常就有整個 /64，逐一位址計算等於沒有限制。
+62. **真實 IP 只從自己的代理取得**：Caddy 會丟棄客戶端送來的 `X-Forwarded-For` 並寫入它看到的位址，nginx 取其中最後一個、覆寫 `X-Real-IP`，
+    server 只在連線來自 `TRUSTED_PROXIES` 時相信它。每一段都只能由前一段連到（埠只綁在 loopback，或不開放），所以偽造標頭沒有作用。
+    nginx 對 `X-Forwarded-For` 的信任只在 `docker-compose.prod.yml` 開啟；開發時 nginx 直接對外，信任它就等於可以偽造。
+63. **即時連線（SSE）不會被一般限流中斷**：建立連線只算一個請求，之後的事件不計。被限流或超過連線數時，前端本來就會退回輪詢並延後重連。
+64. **更改密碼會結束所有 session，並換發目前這個**：保留原 session 的話，偷到 cookie 的人仍然是登入狀態。
+    登入在寫入 session 時會確認密碼雜湊沒有變，並鎖住該列，因此與更改密碼同時進行的舊密碼登入不會留下有效的 session。
+    同一個瀏覽器的其他分頁沿用新 cookie；它們的舊串流不立即通知，由每 30 秒的檢查關閉，否則可能在新 cookie 到達前就顯示登入畫面。
+65. **忘記密碼由管理者重設**（`make reset-password`）：沒有收集 email，也沒有寄信服務，所以由管理者在主機上執行並把隨機密碼交給玩家。
+    不做成 HTTP API，就不需要管理者帳號和額外的攻擊面。之後若要自助重設，需要先決定是否收集 email。
+66. **HTTPS 用 Caddy**：自動申請、更新憑證並轉址，設定只有幾行；nginx 仍負責靜態檔與 SSE 代理。它使用主機網路，
+    因為經過 Docker 的埠轉送時，IPv6 客戶端可能都顯示為閘道位址，會被當成同一個人。
+    HSTS 先設 30 天，確認穩定後再延長，因為瀏覽器會記住它，期間無法退回 HTTP。
+67. **PostgreSQL 與 API 的埠預設只綁在 127.0.0.1**：開發用的資料庫密碼是公開的，Docker 開放的埠又會繞過主機防火牆。

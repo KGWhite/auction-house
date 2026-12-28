@@ -11,7 +11,7 @@ const (
 	throttleMax      = 100_000
 )
 
-// loginThrottle limits password guesses per player name within this process.
+// loginThrottle limits password guesses per player (name or id) within this process.
 type loginThrottle struct {
 	mu       sync.Mutex
 	attempts map[string]loginAttempts
