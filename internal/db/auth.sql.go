@@ -97,3 +97,30 @@ func (q *Queries) GetSessionUser(ctx context.Context, tokenHash []byte) (int64, 
 	err := row.Scan(&user_id)
 	return user_id, err
 }
+
+const listValidSessions = `-- name: ListValidSessions :many
+SELECT token_hash
+FROM sessions
+WHERE token_hash = ANY ($1::bytea[]) AND expires_at > now()
+`
+
+// Which of the given sessions are still valid.
+func (q *Queries) ListValidSessions(ctx context.Context, tokenHashes [][]byte) ([][]byte, error) {
+	rows, err := q.db.Query(ctx, listValidSessions, tokenHashes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items [][]byte
+	for rows.Next() {
+		var token_hash []byte
+		if err := rows.Scan(&token_hash); err != nil {
+			return nil, err
+		}
+		items = append(items, token_hash)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

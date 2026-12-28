@@ -186,6 +186,65 @@ func (q *Queries) GetAuctionView(ctx context.Context, arg GetAuctionViewParams) 
 	return i, err
 }
 
+const listAuctionStates = `-- name: ListAuctionStates :many
+SELECT a.id,
+       a.start_price,
+       a.current_price,
+       a.top_bidder_id,
+       a.status,
+       tb.name AS top_bidder_name,
+       GREATEST(0, floor(EXTRACT(EPOCH FROM (a.end_at - now())) * 1000))::bigint AS remaining_ms
+FROM auctions a
+LEFT JOIN users tb ON tb.id = a.top_bidder_id
+WHERE a.id = ANY ($1::bigint[])
+   OR ($2::boolean AND a.status = 'active')
+`
+
+type ListAuctionStatesParams struct {
+	Ids        []int64
+	WithActive bool
+}
+
+type ListAuctionStatesRow struct {
+	ID            int64
+	StartPrice    int64
+	CurrentPrice  int64
+	TopBidderID   *int64
+	Status        string
+	TopBidderName *string
+	RemainingMs   int64
+}
+
+// What every viewer sees of an auction and what can change: the auctions with
+// the given ids in any status, plus all active ones when with_active is set.
+func (q *Queries) ListAuctionStates(ctx context.Context, arg ListAuctionStatesParams) ([]ListAuctionStatesRow, error) {
+	rows, err := q.db.Query(ctx, listAuctionStates, arg.Ids, arg.WithActive)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAuctionStatesRow
+	for rows.Next() {
+		var i ListAuctionStatesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.StartPrice,
+			&i.CurrentPrice,
+			&i.TopBidderID,
+			&i.Status,
+			&i.TopBidderName,
+			&i.RemainingMs,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listAuctionViews = `-- name: ListAuctionViews :many
 SELECT a.id,
        a.level_bracket,

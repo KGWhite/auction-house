@@ -44,13 +44,15 @@ WHERE id = sqlc.arg(user_id)
 -- name: GetUserByName :one
 SELECT * FROM users WHERE name = $1;
 
--- The player and the wait for the next supply, rounded up: 0 only when it is ready.
--- name: GetUserWithSupply :one
+-- Players with their inbox size and the wait for the next supply, rounded up: 0
+-- only when it is ready.
+-- name: ListPlayerStates :many
 SELECT sqlc.embed(users),
        GREATEST(0, CEIL(EXTRACT(EPOCH FROM
-           supplied_at + sqlc.arg(interval_ms)::bigint * interval '1 millisecond' - now())))::bigint AS supply_wait_seconds
+           supplied_at + sqlc.arg(interval_ms)::bigint * interval '1 millisecond' - now())))::bigint AS supply_wait_seconds,
+       (SELECT count(*) FROM inbox WHERE inbox.user_id = users.id) AS inbox_count
 FROM users
-WHERE id = sqlc.arg(user_id);
+WHERE id = ANY (sqlc.arg(ids)::bigint[]);
 
 -- Affects no row while the interval has not passed. A concurrent claim waits for
 -- the row lock and then evaluates the condition again on the updated row, so

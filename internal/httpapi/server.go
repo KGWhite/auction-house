@@ -16,6 +16,7 @@ import (
 	"auctionhouse/internal/auth"
 	"auctionhouse/internal/config"
 	"auctionhouse/internal/db"
+	"auctionhouse/internal/notify"
 )
 
 // DevUserHeader lets a request act as any player, in development mode only.
@@ -23,27 +24,34 @@ const DevUserHeader = "X-Dev-User-Id"
 
 // Server wires the HTTP handlers to the domain services.
 type Server struct {
+	handler http.Handler
+
 	cfg     config.Config
 	pool    *pgxpool.Pool
 	auction *auction.Service
 	auth    *auth.Service
 	queries *db.Queries
+	pub     *notify.Publisher
+	live    *liveHub
 	logger  *log.Logger
 }
 
 // New builds the HTTP handler. Development-only routes (/api/users and
 // /api/dev/*) are registered only when cfg.AppEnv is "dev"; outside dev the
-// session cookie is the only way to act as a player.
-func New(cfg config.Config, pool *pgxpool.Pool, svc *auction.Service, logger *log.Logger) http.Handler {
+// session cookie is the only way to act as a player. Changes made by the
+// handlers are announced through pub, which may be nil. Event streams receive
+// changes only while Run is running.
+func New(cfg config.Config, pool *pgxpool.Pool, svc *auction.Service, pub *notify.Publisher, logger *log.Logger) *Server {
 	if logger == nil {
 		logger = log.Default()
 	}
-	s := &Server{cfg: cfg, pool: pool, auction: svc, auth: auth.NewService(pool, cfg), queries: db.New(pool), logger: logger}
+	s := &Server{cfg: cfg, pool: pool, auction: svc, auth: auth.NewService(pool, cfg), queries: db.New(pool), pub: pub, live: newLiveHub(), logger: logger}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/auctions", s.listAuctions)
 	mux.HandleFunc("GET /api/auctions/{id}", s.getAuction)
 	mux.HandleFunc("POST /api/auctions/{id}/bids", s.placeBid)
+	mux.HandleFunc("GET /api/events", s.streamEvents)
 	mux.HandleFunc("GET /api/session", s.getSession)
 	mux.HandleFunc("POST /api/register", s.register)
 	mux.HandleFunc("POST /api/login", s.login)
@@ -65,8 +73,11 @@ func New(cfg config.Config, pool *pgxpool.Pool, svc *auction.Service, logger *lo
 	csrf.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "cross_origin", "cross-origin request refused")
 	}))
-	return s.middleware(csrf.Handler(mux))
+	s.handler = s.middleware(csrf.Handler(mux))
+	return s
 }
+
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.handler.ServeHTTP(w, r) }
 
 func (s *Server) middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -101,17 +112,23 @@ func (r *statusRecorder) Write(b []byte) (int, error) {
 	return r.ResponseWriter.Write(b)
 }
 
+// Unwrap gives http.ResponseController access to flushing and deadlines.
+func (r *statusRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
+
+// impersonating reports whether the request acts through the development header.
+func (s *Server) impersonating(r *http.Request) bool {
+	return s.cfg.IsDev() && strings.TrimSpace(r.Header.Get(DevUserHeader)) != ""
+}
+
 // viewerID returns the acting player's id, or 0 for an anonymous request. In
 // development mode the dev header, when present, wins over the session.
 func (s *Server) viewerID(r *http.Request) (int64, error) {
-	if s.cfg.IsDev() {
-		if v := strings.TrimSpace(r.Header.Get(DevUserHeader)); v != "" {
-			id, err := strconv.ParseInt(v, 10, 64)
-			if err != nil || id <= 0 {
-				return 0, nil
-			}
-			return id, nil
+	if s.impersonating(r) {
+		id, err := strconv.ParseInt(strings.TrimSpace(r.Header.Get(DevUserHeader)), 10, 64)
+		if err != nil || id <= 0 {
+			return 0, nil
 		}
+		return id, nil
 	}
 	return s.sessionUserID(r)
 }

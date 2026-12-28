@@ -18,6 +18,7 @@ import (
 	"auctionhouse/internal/config"
 	"auctionhouse/internal/db"
 	"auctionhouse/internal/item"
+	"auctionhouse/internal/notify"
 )
 
 // How often the refresh job checks whether a round is due. The decision itself
@@ -43,7 +44,14 @@ func main() {
 	}
 	defer pool.Close()
 
-	svc := auction.NewService(pool, auction.RulesFromConfig(cfg))
+	pub := notify.NewPublisher(pool, log.Default())
+	pubCtx, stopPub := context.WithCancel(context.Background())
+	published := make(chan struct{})
+	go func() {
+		defer close(published)
+		pub.Run(pubCtx)
+	}()
+	svc := auction.NewService(pool, auction.RulesFromConfig(cfg), pub)
 	log.Printf("started: settle every %s (batch %d), refresh every %s", cfg.SettleInterval, cfg.SettleBatchSize, cfg.RefreshInterval)
 
 	done := make(chan struct{}, 3)
@@ -63,6 +71,8 @@ func main() {
 	for range cap(done) {
 		<-done
 	}
+	stopPub()
+	<-published
 	log.Println("stopped")
 }
 

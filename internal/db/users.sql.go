@@ -125,41 +125,6 @@ func (q *Queries) GetUserForUpdate(ctx context.Context, id int64) (User, error) 
 	return i, err
 }
 
-const getUserWithSupply = `-- name: GetUserWithSupply :one
-SELECT users.id, users.name, users.level, users.gold_available, users.gold_frozen, users.supply_count, users.supplied_at,
-       GREATEST(0, CEIL(EXTRACT(EPOCH FROM
-           supplied_at + $1::bigint * interval '1 millisecond' - now())))::bigint AS supply_wait_seconds
-FROM users
-WHERE id = $2
-`
-
-type GetUserWithSupplyParams struct {
-	IntervalMs int64
-	UserID     int64
-}
-
-type GetUserWithSupplyRow struct {
-	User              User
-	SupplyWaitSeconds int64
-}
-
-// The player and the wait for the next supply, rounded up: 0 only when it is ready.
-func (q *Queries) GetUserWithSupply(ctx context.Context, arg GetUserWithSupplyParams) (GetUserWithSupplyRow, error) {
-	row := q.db.QueryRow(ctx, getUserWithSupply, arg.IntervalMs, arg.UserID)
-	var i GetUserWithSupplyRow
-	err := row.Scan(
-		&i.User.ID,
-		&i.User.Name,
-		&i.User.Level,
-		&i.User.GoldAvailable,
-		&i.User.GoldFrozen,
-		&i.User.SupplyCount,
-		&i.User.SuppliedAt,
-		&i.SupplyWaitSeconds,
-	)
-	return i, err
-}
-
 const grantGold = `-- name: GrantGold :execrows
 UPDATE users
 SET gold_available = gold_available + $1::bigint
@@ -177,6 +142,58 @@ func (q *Queries) GrantGold(ctx context.Context, arg GrantGoldParams) (int64, er
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const listPlayerStates = `-- name: ListPlayerStates :many
+SELECT users.id, users.name, users.level, users.gold_available, users.gold_frozen, users.supply_count, users.supplied_at,
+       GREATEST(0, CEIL(EXTRACT(EPOCH FROM
+           supplied_at + $1::bigint * interval '1 millisecond' - now())))::bigint AS supply_wait_seconds,
+       (SELECT count(*) FROM inbox WHERE inbox.user_id = users.id) AS inbox_count
+FROM users
+WHERE id = ANY ($2::bigint[])
+`
+
+type ListPlayerStatesParams struct {
+	IntervalMs int64
+	Ids        []int64
+}
+
+type ListPlayerStatesRow struct {
+	User              User
+	SupplyWaitSeconds int64
+	InboxCount        int64
+}
+
+// Players with their inbox size and the wait for the next supply, rounded up: 0
+// only when it is ready.
+func (q *Queries) ListPlayerStates(ctx context.Context, arg ListPlayerStatesParams) ([]ListPlayerStatesRow, error) {
+	rows, err := q.db.Query(ctx, listPlayerStates, arg.IntervalMs, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPlayerStatesRow
+	for rows.Next() {
+		var i ListPlayerStatesRow
+		if err := rows.Scan(
+			&i.User.ID,
+			&i.User.Name,
+			&i.User.Level,
+			&i.User.GoldAvailable,
+			&i.User.GoldFrozen,
+			&i.User.SupplyCount,
+			&i.User.SuppliedAt,
+			&i.SupplyWaitSeconds,
+			&i.InboxCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listUsers = `-- name: ListUsers :many

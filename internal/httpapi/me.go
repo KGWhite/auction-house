@@ -1,16 +1,17 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-
 	"auctionhouse/internal/auction"
 	"auctionhouse/internal/db"
 	"auctionhouse/internal/item"
+	"auctionhouse/internal/notify"
 	"auctionhouse/internal/supply"
 )
 
@@ -33,29 +34,38 @@ func (s *Server) getMe(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	rules := supply.RulesFromConfig(s.cfg)
-	row, err := s.queries.GetUserWithSupply(r.Context(), db.GetUserWithSupplyParams{UserID: uid, IntervalMs: rules.Interval.Milliseconds()})
-	if errors.Is(err, pgx.ErrNoRows) {
+	players, err := s.loadPlayers(r.Context(), []int64{uid})
+	if err != nil {
+		s.internalError(w, err)
+		return
+	}
+	if len(players) == 0 {
 		writeError(w, http.StatusUnauthorized, "unauthorized", "unknown player")
 		return
 	}
+	writeJSON(w, http.StatusOK, players[0])
+}
+
+// loadPlayers returns the private state of the given players, in no particular
+// order and without unknown ids.
+func (s *Server) loadPlayers(ctx context.Context, ids []int64) ([]meJSON, error) {
+	rules := supply.RulesFromConfig(s.cfg)
+	rows, err := s.queries.ListPlayerStates(ctx, db.ListPlayerStatesParams{Ids: ids, IntervalMs: rules.Interval.Milliseconds()})
 	if err != nil {
-		s.internalError(w, err)
-		return
+		return nil, fmt.Errorf("load players: %w", err)
 	}
-	n, err := s.queries.CountInbox(r.Context(), uid)
-	if err != nil {
-		s.internalError(w, err)
-		return
+	out := make([]meJSON, 0, len(rows))
+	for _, row := range rows {
+		u := row.User
+		me := meJSON{
+			ID: u.ID, Name: u.Name, Level: int(u.Level), LevelBracket: auction.Bracket(int(u.Level)),
+			GoldAvailable: u.GoldAvailable, GoldFrozen: u.GoldFrozen, InboxCount: row.InboxCount,
+		}
+		me.Supply.Amount = rules.Amount(int(u.Level))
+		me.Supply.WaitSeconds = row.SupplyWaitSeconds
+		out = append(out, me)
 	}
-	u := row.User
-	out := meJSON{
-		ID: u.ID, Name: u.Name, Level: int(u.Level), LevelBracket: auction.Bracket(int(u.Level)),
-		GoldAvailable: u.GoldAvailable, GoldFrozen: u.GoldFrozen, InboxCount: n,
-	}
-	out.Supply.Amount = rules.Amount(int(u.Level))
-	out.Supply.WaitSeconds = row.SupplyWaitSeconds
-	writeJSON(w, http.StatusOK, out)
+	return out, nil
 }
 
 // claimSupply needs no Idempotency-Key: repeating a claim that went through
@@ -74,6 +84,7 @@ func (s *Server) claimSupply(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, err)
 		return
 	}
+	s.pub.Publish(notify.Change{Users: []int64{uid}})
 	writeJSON(w, http.StatusOK, map[string]any{"amount": amount})
 }
 
