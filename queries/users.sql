@@ -43,3 +43,22 @@ WHERE id = sqlc.arg(user_id)
 
 -- name: GetUserByName :one
 SELECT * FROM users WHERE name = $1;
+
+-- The player and the wait for the next supply, rounded up: 0 only when it is ready.
+-- name: GetUserWithSupply :one
+SELECT sqlc.embed(users),
+       GREATEST(0, CEIL(EXTRACT(EPOCH FROM
+           supplied_at + sqlc.arg(interval_ms)::bigint * interval '1 millisecond' - now())))::bigint AS supply_wait_seconds
+FROM users
+WHERE id = sqlc.arg(user_id);
+
+-- Affects no row while the interval has not passed. A concurrent claim waits for
+-- the row lock and then evaluates the condition again on the updated row, so
+-- only one of them succeeds.
+-- name: TakeSupply :one
+UPDATE users
+SET supply_count = supply_count + 1,
+    supplied_at  = now()
+WHERE id = sqlc.arg(user_id)
+  AND supplied_at <= now() - sqlc.arg(interval_ms)::bigint * interval '1 millisecond'
+RETURNING level, supply_count;

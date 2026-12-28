@@ -79,6 +79,8 @@ export function errorMessage(err: unknown): string {
       return '登入嘗試次數過多，請 5 分鐘後再試'
     case 'server_busy':
       return '目前登入人數過多，請稍後再試'
+    case 'supply_not_ready':
+      return '補給還不能領取'
     case 'missing_idempotency_key':
     case 'idempotency_key_reused':
     case 'invalid_request':

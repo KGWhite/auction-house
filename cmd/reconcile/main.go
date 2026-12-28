@@ -41,6 +41,7 @@ func main() {
 		fmt.Println("  d. active auctions: only the top bidder has frozen gold, equal to the current price")
 		fmt.Println("  e. settled auctions: item owned by the winner, exactly one spend entry")
 		fmt.Println("  f. all frozen gold belongs to a bid that leads an active auction")
+		fmt.Println("  g. every claimed supply was granted exactly once")
 		return
 	}
 	fmt.Printf("reconcile: FAILED - %d violation(s)\n", len(violations))

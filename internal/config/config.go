@@ -38,6 +38,11 @@ type Config struct {
 	SessionTTL    time.Duration
 	StartingLevel int   // level of a newly registered player
 	StartingGold  int64 // gold granted to a newly registered player
+
+	// A player can claim SupplyGoldBase + SupplyGoldPerLevel*level gold once per SupplyInterval.
+	SupplyInterval     time.Duration
+	SupplyGoldBase     int64
+	SupplyGoldPerLevel int64
 }
 
 // Default returns the defaults. AppEnv is "prod" so that forgetting to set
@@ -64,6 +69,9 @@ func Default() Config {
 		SessionTTL:          30 * 24 * time.Hour,
 		StartingLevel:       1,
 		StartingGold:        10_000,
+		SupplyInterval:      4 * time.Hour,
+		SupplyGoldBase:      500,
+		SupplyGoldPerLevel:  100,
 	}
 }
 
@@ -131,6 +139,9 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 	dur("SESSION_TTL", &c.SessionTTL)
 	integer("STARTING_LEVEL", &c.StartingLevel)
 	i64("STARTING_GOLD", &c.StartingGold)
+	dur("SUPPLY_INTERVAL", &c.SupplyInterval)
+	i64("SUPPLY_GOLD_BASE", &c.SupplyGoldBase)
+	i64("SUPPLY_GOLD_PER_LEVEL", &c.SupplyGoldPerLevel)
 
 	if len(errs) > 0 {
 		return c, fmt.Errorf("invalid configuration: %s", strings.Join(errs, "; "))
@@ -156,6 +167,8 @@ func (c Config) Validate() error {
 		return fmt.Errorf("invalid configuration: need ITEMS_PER_BRACKET>0 and 0<=BRACKET_MIN<=BRACKET_MAX")
 	case c.SessionTTL < time.Minute || c.StartingLevel < 0 || c.StartingGold < 0:
 		return fmt.Errorf("invalid configuration: need SESSION_TTL>=1m, STARTING_LEVEL>=0 and STARTING_GOLD>=0")
+	case c.SupplyInterval < time.Second || c.SupplyGoldBase < 1 || c.SupplyGoldPerLevel < 0:
+		return fmt.Errorf("invalid configuration: need SUPPLY_INTERVAL>=1s, SUPPLY_GOLD_BASE>=1 and SUPPLY_GOLD_PER_LEVEL>=0")
 	}
 	return nil
 }

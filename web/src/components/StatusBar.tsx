@@ -1,8 +1,10 @@
-import type { Me, User } from '../types'
+import type { Me, User, Viewer } from '../types'
 import { formatGold } from '../format'
+import { SupplyButton } from './SupplyButton'
 
 interface Props {
   player: User | null
+  viewer: Viewer | null
   me: Me | undefined
   devMode: boolean
   users: User[] // players that can be impersonated; only filled in dev mode
@@ -12,7 +14,7 @@ interface Props {
   onLogout: () => void
 }
 
-export function StatusBar({ player, me, devMode, users, impersonatedId, loggingOut, onImpersonate, onLogout }: Props) {
+export function StatusBar({ player, viewer, me, devMode, users, impersonatedId, loggingOut, onImpersonate, onLogout }: Props) {
   return (
     <header className="border-b border-slate-200 bg-white shadow-sm">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-3 px-4 py-3">
@@ -54,6 +56,8 @@ export function StatusBar({ player, me, devMode, users, impersonatedId, loggingO
             </button>
           </div>
         )}
+
+        {viewer && me && <SupplyButton key={`${viewer.id}:${viewer.impersonated}`} viewer={viewer} supply={me.supply} />}
 
         <dl className="ml-auto flex flex-wrap items-center gap-x-6 gap-y-1 text-sm">
           <div className="flex items-baseline gap-1.5">

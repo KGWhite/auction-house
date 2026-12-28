@@ -92,6 +92,7 @@ export const api = {
   logout: () => request<null>('/api/logout', { method: 'POST' }),
   users: () => request<{ users: User[] }>('/api/users').then((r) => r.users),
   me: (viewer: Viewer) => request<Me>('/api/me', { viewer }),
+  claimSupply: (viewer: Viewer) => request<{ amount: number }>('/api/me/supply', { method: 'POST', viewer }),
   inbox: (viewer: Viewer) => request<{ items: InboxItem[] }>('/api/me/inbox', { viewer }).then((r) => r.items),
   auctions: (viewer: Viewer | null, f: Filters) =>
     request<{ auctions: Auction[] }>(auctionsPath(f), { viewer }).then((r) => r.auctions),

@@ -26,6 +26,7 @@ const (
 	RefSeed    = "seed"
 	RefBid     = "bid"
 	RefAuction = "auction"
+	RefSupply  = "supply"
 )
 
 var (
@@ -46,10 +47,19 @@ var (
 // Grant credits gold_available. seq is the grant sequence number used as the
 // ledger reference ('seed', seq).
 func Grant(ctx context.Context, q *db.Queries, userID, amount, seq int64) error {
+	return grant(ctx, q, userID, amount, RefSeed, seq)
+}
+
+// GrantSupply credits the player's claim-th supply to gold_available.
+func GrantSupply(ctx context.Context, q *db.Queries, userID, amount, claim int64) error {
+	return grant(ctx, q, userID, amount, RefSupply, claim)
+}
+
+func grant(ctx context.Context, q *db.Queries, userID, amount int64, refType string, refID int64) error {
 	if amount <= 0 {
 		return ErrInvalidAmount
 	}
-	if err := insertEntry(ctx, q, userID, EntryGrant, amount, 0, RefSeed, seq); err != nil {
+	if err := insertEntry(ctx, q, userID, EntryGrant, amount, 0, refType, refID); err != nil {
 		return err
 	}
 	n, err := q.GrantGold(ctx, db.GrantGoldParams{UserID: userID, Amount: amount})

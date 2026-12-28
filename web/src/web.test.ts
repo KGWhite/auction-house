@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, api, auctionsPath, newIdempotencyKey } from './api'
-import { parseAmount, secondsAgo } from './format'
+import { formatWait, parseAmount, secondsAgo } from './format'
 import { bidAcceptedMessage, bidErrorMessage, bracketLabel, errorMessage } from './labels'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -22,6 +22,12 @@ describe('format helpers', () => {
   it('computes whole seconds since the last update', () => {
     expect(secondsAgo(1000, 4500)).toBe(3)
     expect(secondsAgo(5000, 4000)).toBe(0)
+  })
+  it('formats the wait for the next supply', () => {
+    expect([1, 59, 60, 61, 3600, 14399, 14400].map(formatWait)).toEqual([
+      '1 秒', '59 秒', '1 分', '2 分', '1 小時', '4 小時', '4 小時',
+    ])
+    expect(formatWait(3 * 3600 + 59 * 60)).toBe('3 小時 59 分')
   })
   it('labels level brackets', () => expect(bracketLabel(2)).toBe('20–29 級'))
 })

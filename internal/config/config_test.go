@@ -53,6 +53,9 @@ func TestLoadInvalid(t *testing.T) {
 		{"SETTLE_INTERVAL": "nonsense"},
 		{"SESSION_TTL": "0s"},
 		{"STARTING_GOLD": "-1"},
+		{"SUPPLY_INTERVAL": "0s"},
+		{"SUPPLY_GOLD_BASE": "0"},
+		{"SUPPLY_GOLD_PER_LEVEL": "-1"},
 	}
 	for i, m := range cases {
 		if _, err := LoadFrom(env(m)); err == nil {

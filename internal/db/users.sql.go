@@ -23,7 +23,7 @@ func (q *Queries) CountUsers(ctx context.Context) (int64, error) {
 const createUser = `-- name: CreateUser :one
 INSERT INTO users (name, level)
 VALUES ($1, $2)
-RETURNING id, name, level, gold_available, gold_frozen
+RETURNING id, name, level, gold_available, gold_frozen, supply_count, supplied_at
 `
 
 type CreateUserParams struct {
@@ -40,6 +40,8 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.Level,
 		&i.GoldAvailable,
 		&i.GoldFrozen,
+		&i.SupplyCount,
+		&i.SuppliedAt,
 	)
 	return i, err
 }
@@ -67,7 +69,7 @@ func (q *Queries) FreezeGold(ctx context.Context, arg FreezeGoldParams) (int64, 
 }
 
 const getUser = `-- name: GetUser :one
-SELECT id, name, level, gold_available, gold_frozen FROM users WHERE id = $1
+SELECT id, name, level, gold_available, gold_frozen, supply_count, supplied_at FROM users WHERE id = $1
 `
 
 func (q *Queries) GetUser(ctx context.Context, id int64) (User, error) {
@@ -79,12 +81,14 @@ func (q *Queries) GetUser(ctx context.Context, id int64) (User, error) {
 		&i.Level,
 		&i.GoldAvailable,
 		&i.GoldFrozen,
+		&i.SupplyCount,
+		&i.SuppliedAt,
 	)
 	return i, err
 }
 
 const getUserByName = `-- name: GetUserByName :one
-SELECT id, name, level, gold_available, gold_frozen FROM users WHERE name = $1
+SELECT id, name, level, gold_available, gold_frozen, supply_count, supplied_at FROM users WHERE name = $1
 `
 
 func (q *Queries) GetUserByName(ctx context.Context, name string) (User, error) {
@@ -96,12 +100,14 @@ func (q *Queries) GetUserByName(ctx context.Context, name string) (User, error) 
 		&i.Level,
 		&i.GoldAvailable,
 		&i.GoldFrozen,
+		&i.SupplyCount,
+		&i.SuppliedAt,
 	)
 	return i, err
 }
 
 const getUserForUpdate = `-- name: GetUserForUpdate :one
-SELECT id, name, level, gold_available, gold_frozen FROM users WHERE id = $1 FOR UPDATE
+SELECT id, name, level, gold_available, gold_frozen, supply_count, supplied_at FROM users WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) GetUserForUpdate(ctx context.Context, id int64) (User, error) {
@@ -113,6 +119,43 @@ func (q *Queries) GetUserForUpdate(ctx context.Context, id int64) (User, error) 
 		&i.Level,
 		&i.GoldAvailable,
 		&i.GoldFrozen,
+		&i.SupplyCount,
+		&i.SuppliedAt,
+	)
+	return i, err
+}
+
+const getUserWithSupply = `-- name: GetUserWithSupply :one
+SELECT users.id, users.name, users.level, users.gold_available, users.gold_frozen, users.supply_count, users.supplied_at,
+       GREATEST(0, CEIL(EXTRACT(EPOCH FROM
+           supplied_at + $1::bigint * interval '1 millisecond' - now())))::bigint AS supply_wait_seconds
+FROM users
+WHERE id = $2
+`
+
+type GetUserWithSupplyParams struct {
+	IntervalMs int64
+	UserID     int64
+}
+
+type GetUserWithSupplyRow struct {
+	User              User
+	SupplyWaitSeconds int64
+}
+
+// The player and the wait for the next supply, rounded up: 0 only when it is ready.
+func (q *Queries) GetUserWithSupply(ctx context.Context, arg GetUserWithSupplyParams) (GetUserWithSupplyRow, error) {
+	row := q.db.QueryRow(ctx, getUserWithSupply, arg.IntervalMs, arg.UserID)
+	var i GetUserWithSupplyRow
+	err := row.Scan(
+		&i.User.ID,
+		&i.User.Name,
+		&i.User.Level,
+		&i.User.GoldAvailable,
+		&i.User.GoldFrozen,
+		&i.User.SupplyCount,
+		&i.User.SuppliedAt,
+		&i.SupplyWaitSeconds,
 	)
 	return i, err
 }
@@ -137,7 +180,7 @@ func (q *Queries) GrantGold(ctx context.Context, arg GrantGoldParams) (int64, er
 }
 
 const listUsers = `-- name: ListUsers :many
-SELECT id, name, level, gold_available, gold_frozen FROM users ORDER BY id
+SELECT id, name, level, gold_available, gold_frozen, supply_count, supplied_at FROM users ORDER BY id
 `
 
 func (q *Queries) ListUsers(ctx context.Context) ([]User, error) {
@@ -155,6 +198,8 @@ func (q *Queries) ListUsers(ctx context.Context) ([]User, error) {
 			&i.Level,
 			&i.GoldAvailable,
 			&i.GoldFrozen,
+			&i.SupplyCount,
+			&i.SuppliedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -184,6 +229,35 @@ func (q *Queries) SpendFrozenGold(ctx context.Context, arg SpendFrozenGoldParams
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const takeSupply = `-- name: TakeSupply :one
+UPDATE users
+SET supply_count = supply_count + 1,
+    supplied_at  = now()
+WHERE id = $1
+  AND supplied_at <= now() - $2::bigint * interval '1 millisecond'
+RETURNING level, supply_count
+`
+
+type TakeSupplyParams struct {
+	UserID     int64
+	IntervalMs int64
+}
+
+type TakeSupplyRow struct {
+	Level       int32
+	SupplyCount int64
+}
+
+// Affects no row while the interval has not passed. A concurrent claim waits for
+// the row lock and then evaluates the condition again on the updated row, so
+// only one of them succeeds.
+func (q *Queries) TakeSupply(ctx context.Context, arg TakeSupplyParams) (TakeSupplyRow, error) {
+	row := q.db.QueryRow(ctx, takeSupply, arg.UserID, arg.IntervalMs)
+	var i TakeSupplyRow
+	err := row.Scan(&i.Level, &i.SupplyCount)
+	return i, err
 }
 
 const unfreezeGold = `-- name: UnfreezeGold :execrows
