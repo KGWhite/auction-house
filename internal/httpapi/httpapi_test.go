@@ -309,6 +309,7 @@ func TestBidErrorMapping(t *testing.T) {
 		{"level bracket mismatch", h.bid(low, a, 1050, "l1"), 422, "level_bracket_mismatch"},
 		{"auction not found", h.bid(alice, 987654, 1000, "a4"), 404, "auction_not_found"},
 		{"missing idempotency key", h.bid(alice, a, 1100, ""), 400, "missing_idempotency_key"},
+		{"idempotency key reused", h.bid(alice, a, 1200, "a1"), 422, "idempotency_key_reused"},
 		{"no identity header", h.do("POST", fmt.Sprintf("/api/auctions/%d/bids", a), 0, `{"amount":1100}`, "Idempotency-Key", "x"), 401, "unauthorized"},
 		{"unknown player", h.bid(424242, a, 1100, "u1"), 401, "unauthorized"},
 	}

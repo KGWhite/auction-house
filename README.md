@@ -102,6 +102,9 @@ make test-tc        # testcontainers-go 預設模式：每個測試套件啟動�
 - 3 個結算 worker 同時處理同一批已結標拍賣，沒有重複結算
 - 結標瞬間持續出價：結標後沒有任何出價被接受，結算正確
 
+GitHub Actions（`.github/workflows/ci.yml`）會在每個 PR 與 `main` 的推送上執行 `go vet`、`go test -race`（testcontainers-go 模式）、
+前端建置與單元測試。
+
 ### 教學示範：不安全的出價
 
 ```bash
@@ -121,10 +124,12 @@ make demo-race
    解凍前一位出價者、更新價格。任何一步失敗全部回滾。
 3. **時間以資料庫為準**：是否結標、剩餘時間、結標時間都在 SQL 中以資料庫時鐘計算；
    Go 程式不用 `time.Now()` 做業務判斷。`end_at` 絕不回傳給前端，只回傳時間區間。
-4. **冪等**：`(user_id, Idempotency-Key)` 唯一；重送回傳原結果，不會重複凍結金幣。
+4. **冪等**：`(user_id, Idempotency-Key)` 唯一；重送回傳原結果，不會重複凍結金幣；
+   同一把鍵用在不同拍賣或金額則回 422。
 5. **結算可重入、可多 worker 並行**：每場拍賣在獨立交易中以 `FOR UPDATE SKIP LOCKED` 鎖定並重新確認狀態。
-6. **隨時可對帳**：`make reconcile` 在一致的快照中檢查 5 組不變量（餘額＝帳本、無負餘額、金幣守恆、
-   進行中拍賣的凍結金額、已結算拍賣的物品與扣款）。
+6. **隨時可對帳**：`make reconcile` 在一致的快照中檢查 6 組不變量（餘額＝帳本、無負餘額、金幣守恆、
+   進行中拍賣的凍結金額、已結算拍賣的物品與扣款、
+   每筆凍結金幣都屬於某場領先中的出價）。
 
 更多取捨見 [docs/decisions.md](docs/decisions.md)。
 
@@ -169,7 +174,7 @@ docs/             decisions.md（設計決策）、benchmarks.md（基準數字�
 | `POST /api/dev/refresh` | 立即刷新一輪（dev） |
 
 出價錯誤：`bid_too_low` 409（附 `min_next_bid`）、`already_top_bidder` 409、`auction_ended` 410、
-`insufficient_gold` / `level_bracket_mismatch` 422、`auction_not_found` 404、缺少冪等鍵 400。
+`insufficient_gold` / `level_bracket_mismatch` / `idempotency_key_reused` 422、`auction_not_found` 404、缺少冪等鍵 400。
 錯誤格式：`{"error": {"code": "bid_too_low", "message": "...", "min_next_bid": 1103}}`。
 
 ## 基準測試

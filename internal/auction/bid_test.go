@@ -315,6 +315,27 @@ func TestIdempotentReplay(t *testing.T) {
 	testutil.RequireInvariants(t, e.pool)
 }
 
+func TestIdempotencyKeyReusedForDifferentBid(t *testing.T) {
+	e := newEnv(t)
+	alice := testutil.NewUser(t, e.pool, 15, 5000)
+	a := testutil.NewAuction(t, e.pool, testutil.AuctionOpts{StartPrice: 1000})
+	other := testutil.NewAuction(t, e.pool, testutil.AuctionOpts{StartPrice: 1000})
+	bid(t, e, alice, a, 1000, "k")
+
+	for _, c := range []struct {
+		name            string
+		auction, amount int64
+	}{{"other amount", a, 2000}, {"other auction", other, 1000}} {
+		if _, err := e.svc.PlaceBid(context.Background(), alice, c.auction, c.amount, "k"); !errors.Is(err, auction.ErrIdempotencyKeyReused) {
+			t.Errorf("%s: got %v", c.name, err)
+		}
+	}
+	if e.bidCount(t, a) != 1 || e.bidCount(t, other) != 0 || e.balance(t, alice) != (bal{4000, 1000}) {
+		t.Fatal("rejected reuse left side effects")
+	}
+	testutil.RequireInvariants(t, e.pool)
+}
+
 func TestBidTimestampIsBeforeEndTime(t *testing.T) {
 	e := newEnv(t)
 	u := testutil.NewUser(t, e.pool, 15, 5000)

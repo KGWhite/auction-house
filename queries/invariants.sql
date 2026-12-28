@@ -110,3 +110,35 @@ LEFT JOIN auctions a ON a.id = l.ref_id
 WHERE l.entry_type = 'spend'
   AND (l.ref_type <> 'auction' OR a.id IS NULL OR a.status <> 'settled')
 ORDER BY l.id;
+
+-- Invariant (f), part 1: every freeze/unfreeze entry references a bid of the same user.
+-- name: InvOrphanFreezes :many
+SELECT l.id AS ledger_id, l.user_id, l.entry_type, l.delta_frozen, l.ref_type, l.ref_id
+FROM gold_ledger l
+LEFT JOIN bids b ON l.ref_type = 'bid' AND b.id = l.ref_id AND b.user_id = l.user_id
+WHERE l.entry_type IN ('freeze', 'unfreeze')
+  AND b.id IS NULL
+ORDER BY l.id;
+
+-- Invariant (f), part 2: a user's frozen gold is exactly the sum of the current
+-- prices of the active auctions they lead. Whatever the other checks do not
+-- look at (closed auctions, unexpected entry types) still shows up in this total.
+-- The ledger sum is used because invariant (a) already ties it to the balance.
+-- name: InvUnbackedFrozen :many
+SELECT u.id AS user_id,
+       COALESCE(l.frozen, 0)::bigint AS ledger_frozen,
+       COALESCE(t.backed, 0)::bigint AS leading_total
+FROM users u
+LEFT JOIN (
+    SELECT user_id, SUM(delta_frozen) AS frozen
+    FROM gold_ledger
+    GROUP BY user_id
+) l ON l.user_id = u.id
+LEFT JOIN (
+    SELECT top_bidder_id, SUM(current_price) AS backed
+    FROM auctions
+    WHERE status = 'active' AND top_bidder_id IS NOT NULL
+    GROUP BY top_bidder_id
+) t ON t.top_bidder_id = u.id
+WHERE COALESCE(l.frozen, 0) <> COALESCE(t.backed, 0)
+ORDER BY u.id;

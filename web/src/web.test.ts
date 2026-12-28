@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, api, auctionsPath, newIdempotencyKey } from './api'
 import { parseAmount, secondsAgo } from './format'
-import { bracketLabel, errorMessage } from './labels'
+import { bidAcceptedMessage, bidErrorMessage, bracketLabel, errorMessage } from './labels'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -38,13 +38,25 @@ describe('error messages', () => {
   })
 })
 
+describe('bid messages', () => {
+  const res = { bid_id: 1, auction_id: 7, amount: 1000, current_price: 1000, min_next_bid: 1050, replayed: true }
+  it('says when a retried bid has been outbid', () => {
+    expect(bidAcceptedMessage(res)).toBe('出價成功：1,000')
+    expect(bidAcceptedMessage({ ...res, current_price: 1100 })).toContain('已被超越')
+  })
+  it('invites a retry only when the outcome is unknown', () => {
+    expect(bidErrorMessage(new ApiError(504, 'unknown_error', 'x'))).toContain('再試一次')
+    expect(bidErrorMessage(new ApiError(422, 'insufficient_gold', 'x'))).toBe('可用金幣不足')
+  })
+})
+
 describe('api client', () => {
   it('builds the auction list query', () => {
     expect(auctionsPath({ bracket: 2, type: 'ring', sort: 'price_asc' })).toBe('/api/auctions?bracket=2&type=ring&sort=price_asc')
     expect(auctionsPath({ bracket: 'all', type: '', sort: 'ending' })).toBe('/api/auctions?sort=ending')
   })
 
-  it('generates a fresh idempotency key for every bid', async () => {
+  it('generates a fresh idempotency key once a bid has succeeded', async () => {
     const fetchMock = stubFetch(200, { bid_id: 1, auction_id: 7, amount: 1000, current_price: 1000, min_next_bid: 1050, replayed: false })
     await api.placeBid(3, 7, 1000)
     await api.placeBid(3, 7, 1000)
@@ -55,6 +67,39 @@ describe('api client', () => {
     const init = fetchMock.mock.calls[0][1] as RequestInit
     expect((init.headers as Record<string, string>)['X-Dev-User-Id']).toBe('3')
     expect(init.body).toBe('{"amount":1000}')
+  })
+
+  // Bids the same amount twice; the first attempt gets the given outcome.
+  async function keysAfterFirst(first: () => Promise<Response>, auctionId: number) {
+    const ok = { bid_id: 1, auction_id: auctionId, amount: 1000, current_price: 1000, min_next_bid: 1050, replayed: false }
+    const fn = vi
+      .fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(JSON.stringify(ok)))
+      .mockImplementationOnce(first)
+    vi.stubGlobal('fetch', fn)
+    await expect(api.placeBid(3, auctionId, 1000)).rejects.toBeInstanceOf(ApiError)
+    await api.placeBid(3, auctionId, 1000)
+    return fn.mock.calls.map((c) => (c[1]!.headers as Record<string, string>)['Idempotency-Key'])
+  }
+
+  it('reuses the key when the outcome of the first attempt is unknown', async () => {
+    const network = await keysAfterFirst(async () => { throw new TypeError('failed') }, 20)
+    expect(network[1]).toBe(network[0])
+    const gateway = await keysAfterFirst(async () => new Response('<html>', { status: 504 }), 21)
+    expect(gateway[1]).toBe(gateway[0])
+  })
+
+  it('uses a new key after a definitive rejection', async () => {
+    const keys = await keysAfterFirst(async () => new Response('{"error":{"code":"insufficient_gold"}}', { status: 422 }), 22)
+    expect(keys[1]).not.toBe(keys[0])
+  })
+
+  it('does not share an unresolved key with another amount', async () => {
+    const fn = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit): Promise<Response> => { throw new TypeError('failed') })
+    vi.stubGlobal('fetch', fn)
+    await api.placeBid(3, 23, 1000).catch(() => {})
+    await api.placeBid(3, 23, 1100).catch(() => {})
+    const keys = fn.mock.calls.map((c) => (c[1]!.headers as Record<string, string>)['Idempotency-Key'])
+    expect(keys[1]).not.toBe(keys[0])
   })
 
   it('exposes min_next_bid from a 409 bid_too_low response', async () => {

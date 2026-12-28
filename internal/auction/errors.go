@@ -17,6 +17,7 @@ var (
 	ErrLevelBracketMismatch  = errors.New("auction is outside your level bracket")
 	ErrUserNotFound          = errors.New("user not found")
 	ErrMissingIdempotencyKey = errors.New("idempotency key is required")
+	ErrIdempotencyKeyReused  = errors.New("idempotency key was already used for a different bid")
 )
 
 // BidTooLowError is the concrete error behind ErrBidTooLow; it carries the

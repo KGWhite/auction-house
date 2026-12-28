@@ -141,7 +141,7 @@ func TestDetectsActiveAuctionFreezeProblems(t *testing.T) {
 		if _, err := pool.Exec(ctx, `UPDATE auctions SET current_price = 1500 WHERE id = $1`, auction); err != nil {
 			t.Fatal(err)
 		}
-		requireOnly(t, codes(t, pool), invariants.CodeActiveTopFrozen)
+		requireOnly(t, codes(t, pool), invariants.CodeActiveTopFrozen, invariants.CodeUnbackedFrozen)
 		if _, err := pool.Exec(ctx, `UPDATE auctions SET current_price = 1000 WHERE id = $1`, auction); err != nil {
 			t.Fatal(err)
 		}
@@ -166,7 +166,7 @@ func TestDetectsActiveAuctionFreezeProblems(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		requireOnly(t, codes(t, pool), invariants.CodeActiveNonTop)
+		requireOnly(t, codes(t, pool), invariants.CodeActiveNonTop, invariants.CodeUnbackedFrozen)
 	})
 }
 
@@ -234,6 +234,52 @@ func TestDetectsOrphanSpend(t *testing.T) {
 	if got[invariants.CodeOrphanSpend] != 1 {
 		t.Fatalf("got %v", got)
 	}
+}
+
+// Balances and ledger agree and gold is conserved, but the frozen gold belongs
+// to no bid.
+func TestDetectsFrozenGoldWithoutBid(t *testing.T) {
+	pool := testutil.Pool(t)
+	ctx := context.Background()
+	a := testutil.NewUser(t, pool, 15, 5000)
+	const noSuchBid = 999
+	if err := db.InTx(ctx, pool, func(q *db.Queries) error { return wallet.Freeze(ctx, q, a, 700, noSuchBid) }); err != nil {
+		t.Fatal(err)
+	}
+	requireOnly(t, codes(t, pool), invariants.CodeOrphanFreeze, invariants.CodeUnbackedFrozen)
+}
+
+// The totals cancel out, so only the reference check can see it.
+func TestDetectsFreezeForAnotherUsersBid(t *testing.T) {
+	pool := testutil.Pool(t)
+	ctx := context.Background()
+	a := testutil.NewUser(t, pool, 15, 5000)
+	b := testutil.NewUser(t, pool, 16, 5000)
+	auction := testutil.NewAuction(t, pool, testutil.AuctionOpts{})
+	placeBidDirect(t, pool, auction, a, 1000, "k1")
+	bidID := int64(1) // identities restart for every test
+	err := db.InTx(ctx, pool, func(q *db.Queries) error {
+		if err := wallet.Freeze(ctx, q, b, 700, bidID); err != nil {
+			return err
+		}
+		return wallet.Unfreeze(ctx, q, b, 700, bidID)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireOnly(t, codes(t, pool), invariants.CodeOrphanFreeze)
+}
+
+// A closed auction must not leave gold frozen.
+func TestDetectsFrozenGoldLeftOnClosedAuction(t *testing.T) {
+	pool := testutil.Pool(t)
+	a := testutil.NewUser(t, pool, 15, 5000)
+	auction := testutil.NewAuction(t, pool, testutil.AuctionOpts{})
+	placeBidDirect(t, pool, auction, a, 1000, "k1")
+	if _, err := pool.Exec(context.Background(), `UPDATE auctions SET status = 'cancelled' WHERE id = $1`, auction); err != nil {
+		t.Fatal(err)
+	}
+	requireOnly(t, codes(t, pool), invariants.CodeUnbackedFrozen)
 }
 
 // CheckInvariants reads one REPEATABLE READ snapshot, so it must never report
