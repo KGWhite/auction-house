@@ -39,6 +39,9 @@ type BidResult struct {
 
 // PlaceBid places a bid for userID on auctionID inside a single transaction.
 //
+// Bids that are certain to be too low are rejected first, without a
+// transaction or lock (see rejectTooLow).
+//
 // The auction row is locked first (SELECT ... FOR UPDATE), which serialises all
 // bids on one auction; user rows are then locked in ascending id order; the
 // bid, the freeze, the refund of the previous top bidder and the price update
@@ -47,8 +50,19 @@ func (s *Service) PlaceBid(ctx context.Context, userID, auctionID, amount int64,
 	if idempotencyKey == "" {
 		return BidResult{}, ErrMissingIdempotencyKey
 	}
+	// One connection for both steps: giving it back in between would let every
+	// waiting request pass the check before the first of them gets to bid.
+	conn, err := s.pool.Acquire(ctx)
+	if err != nil {
+		return BidResult{}, fmt.Errorf("acquire connection: %w", err)
+	}
+	defer conn.Release()
+
+	if err := s.rejectTooLow(ctx, db.New(conn), userID, auctionID, amount, idempotencyKey); err != nil {
+		return BidResult{}, err
+	}
 	var res BidResult
-	err := db.InTx(ctx, s.pool, func(q *db.Queries) error {
+	err = db.InTx(ctx, conn, func(q *db.Queries) error {
 		var err error
 		res, err = s.placeBid(ctx, q, userID, auctionID, amount, idempotencyKey)
 		return err
@@ -57,6 +71,40 @@ func (s *Service) PlaceBid(ctx context.Context, userID, auctionID, amount int64,
 		return BidResult{}, err
 	}
 	return res, nil
+}
+
+// rejectTooLow returns a BidTooLowError when a lock-free read already proves
+// that the bid cannot succeed, so that it does not queue for the auction lock.
+// It returns nil whenever placeBid has to decide.
+//
+// The read may be out of date, but the price of an auction only ever rises, so
+// a bid below an old minimum is also below the current one. The same argument
+// covers retries: the snapshot shows no bid with this key, and one still in
+// flight at this amount will be rejected under the lock as well.
+//
+// Cases that placeBid reports with another error (ended auction, already top
+// bidder, wrong bracket, reused key) are left to it.
+func (s *Service) rejectTooLow(ctx context.Context, q *db.Queries, userID, auctionID, amount int64, key string) error {
+	a, err := q.PeekAuctionForBid(ctx, db.PeekAuctionForBidParams{
+		AuctionID:      auctionID,
+		UserID:         userID,
+		IdempotencyKey: key,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("peek auction: %w", err)
+	}
+	if a.KeyUsed || a.Status != "active" || !a.IsOpen ||
+		(a.TopBidderID != nil && *a.TopBidderID == userID) ||
+		Bracket(int(a.UserLevel)) != int(a.LevelBracket) {
+		return nil
+	}
+	if minNext := s.rules.MinNextBid(a.TopBidderID != nil, a.StartPrice, a.CurrentPrice); amount < minNext {
+		return &BidTooLowError{MinNextBid: minNext}
+	}
+	return nil
 }
 
 func (s *Service) placeBid(ctx context.Context, q *db.Queries, userID, auctionID, amount int64, key string) (BidResult, error) {

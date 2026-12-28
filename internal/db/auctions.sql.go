@@ -388,6 +388,59 @@ func (q *Queries) LockDueAuctionForSettle(ctx context.Context, id int64) (LockDu
 	return i, err
 }
 
+const peekAuctionForBid = `-- name: PeekAuctionForBid :one
+SELECT a.status,
+       a.level_bracket,
+       a.start_price,
+       a.current_price,
+       a.top_bidder_id,
+       (clock_timestamp() < a.end_at)::boolean AS is_open,
+       u.level                                 AS user_level,
+       EXISTS (SELECT 1 FROM bids b
+               WHERE b.user_id = u.id AND b.idempotency_key = $1)::boolean AS key_used
+FROM auctions a
+JOIN users u ON u.id = $2
+WHERE a.id = $3
+`
+
+type PeekAuctionForBidParams struct {
+	IdempotencyKey string
+	UserID         int64
+	AuctionID      int64
+}
+
+type PeekAuctionForBidRow struct {
+	Status       string
+	LevelBracket int32
+	StartPrice   int64
+	CurrentPrice int64
+	TopBidderID  *int64
+	IsOpen       bool
+	UserLevel    int32
+	KeyUsed      bool
+}
+
+// Lock-free look at an auction before queueing for its row lock (see
+// Service.rejectTooLow). key_used and the price must come from this one
+// statement, i.e. one snapshot: with separate statements the caller's own bid
+// and a higher one could commit in between, and a retry would see the new price
+// but not its bid.
+func (q *Queries) PeekAuctionForBid(ctx context.Context, arg PeekAuctionForBidParams) (PeekAuctionForBidRow, error) {
+	row := q.db.QueryRow(ctx, peekAuctionForBid, arg.IdempotencyKey, arg.UserID, arg.AuctionID)
+	var i PeekAuctionForBidRow
+	err := row.Scan(
+		&i.Status,
+		&i.LevelBracket,
+		&i.StartPrice,
+		&i.CurrentPrice,
+		&i.TopBidderID,
+		&i.IsOpen,
+		&i.UserLevel,
+		&i.KeyUsed,
+	)
+	return i, err
+}
+
 const setAuctionStatus = `-- name: SetAuctionStatus :execrows
 UPDATE auctions SET status = $2 WHERE id = $1 AND status = 'active'
 `

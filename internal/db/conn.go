@@ -30,10 +30,15 @@ func Connect(ctx context.Context, url string) (*pgxpool.Pool, error) {
 	return pool, nil
 }
 
+// Beginner starts transactions; both *pgxpool.Pool and *pgxpool.Conn do.
+type Beginner interface {
+	Begin(ctx context.Context) (pgx.Tx, error)
+}
+
 // InTx runs fn inside a transaction with default isolation (READ COMMITTED).
 // The transaction commits when fn returns nil and rolls back otherwise.
-func InTx(ctx context.Context, pool *pgxpool.Pool, fn func(q *Queries) error) error {
-	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+func InTx(ctx context.Context, b Beginner, fn func(q *Queries) error) error {
+	return pgx.BeginFunc(ctx, b, func(tx pgx.Tx) error {
 		return fn(New(tx))
 	})
 }
