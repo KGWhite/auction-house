@@ -83,6 +83,8 @@ type User struct {
 	Level         int32
 	GoldAvailable int64
 	GoldFrozen    int64
+	SupplyCount   int64
+	SuppliedAt    time.Time
 }
 
 type UserCredential struct {

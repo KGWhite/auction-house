@@ -11,6 +11,7 @@ import (
 	"auctionhouse/internal/auction"
 	"auctionhouse/internal/db"
 	"auctionhouse/internal/item"
+	"auctionhouse/internal/supply"
 )
 
 type meJSON struct {
@@ -21,6 +22,10 @@ type meJSON struct {
 	GoldAvailable int64  `json:"gold_available"`
 	GoldFrozen    int64  `json:"gold_frozen"`
 	InboxCount    int64  `json:"inbox_count"`
+	Supply        struct {
+		Amount      int64 `json:"amount"`
+		WaitSeconds int64 `json:"wait_seconds"` // 0 when it can be claimed
+	} `json:"supply"`
 }
 
 func (s *Server) getMe(w http.ResponseWriter, r *http.Request) {
@@ -28,7 +33,8 @@ func (s *Server) getMe(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	u, err := s.queries.GetUser(r.Context(), uid)
+	rules := supply.RulesFromConfig(s.cfg)
+	row, err := s.queries.GetUserWithSupply(r.Context(), db.GetUserWithSupplyParams{UserID: uid, IntervalMs: rules.Interval.Milliseconds()})
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeError(w, http.StatusUnauthorized, "unauthorized", "unknown player")
 		return
@@ -42,10 +48,33 @@ func (s *Server) getMe(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, meJSON{
+	u := row.User
+	out := meJSON{
 		ID: u.ID, Name: u.Name, Level: int(u.Level), LevelBracket: auction.Bracket(int(u.Level)),
 		GoldAvailable: u.GoldAvailable, GoldFrozen: u.GoldFrozen, InboxCount: n,
-	})
+	}
+	out.Supply.Amount = rules.Amount(int(u.Level))
+	out.Supply.WaitSeconds = row.SupplyWaitSeconds
+	writeJSON(w, http.StatusOK, out)
+}
+
+// claimSupply needs no Idempotency-Key: repeating a claim that went through
+// answers supply_not_ready and pays nothing.
+func (s *Server) claimSupply(w http.ResponseWriter, r *http.Request) {
+	uid, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	amount, err := supply.Claim(r.Context(), s.pool, supply.RulesFromConfig(s.cfg), uid)
+	if errors.Is(err, supply.ErrNotReady) {
+		writeError(w, http.StatusConflict, "supply_not_ready", "the next supply is not ready yet")
+		return
+	}
+	if err != nil {
+		s.internalError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"amount": amount})
 }
 
 type inboxJSON struct {

@@ -36,6 +36,8 @@ export interface Me extends User {
   gold_available: number
   gold_frozen: number
   inbox_count: number
+  /** The periodic gold supply; wait_seconds is 0 when it can be claimed. */
+  supply: { amount: number; wait_seconds: number }
 }
 
 export interface InboxItem {

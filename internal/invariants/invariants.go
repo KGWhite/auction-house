@@ -24,6 +24,7 @@ const (
 	CodeOrphanSpend     = "e_orphan_spend"
 	CodeOrphanFreeze    = "f_orphan_freeze"
 	CodeUnbackedFrozen  = "f_unbacked_frozen_gold"
+	CodeSupplyMismatch  = "g_supply_ledger_mismatch"
 )
 
 // Violation describes one broken invariant.
@@ -49,6 +50,8 @@ func (v Violation) String() string { return fmt.Sprintf("[%s] %s", v.Code, v.Mes
 //	f. every freeze/unfreeze entry references a bid of the same user, and each
 //	   user's frozen gold equals the sum of the prices of the active auctions
 //	   they lead (so no frozen gold exists without a reason)
+//	g. every supply a player claimed has exactly one grant entry, and no other
+//	   supply entries exist
 func CheckInvariants(ctx context.Context, pool *pgxpool.Pool) ([]Violation, error) {
 	var out []Violation
 	err := pgx.BeginTxFunc(ctx, pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
@@ -154,6 +157,15 @@ func check(ctx context.Context, q *db.Queries) ([]Violation, error) {
 	for _, r := range unbacked {
 		add(CodeUnbackedFrozen, "user %d: ledger has %d frozen but the active auctions they lead add up to %d",
 			r.UserID, r.LedgerFrozen, r.LeadingTotal)
+	}
+
+	supplies, err := q.InvSupplyMismatches(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range supplies {
+		add(CodeSupplyMismatch, "user %d claimed %d supplies but the ledger has %d supply entries, or they are misnumbered",
+			r.UserID, r.SupplyCount, r.LedgerCount)
 	}
 	return out, nil
 }

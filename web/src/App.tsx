@@ -88,6 +88,7 @@ export default function App() {
     <div className="min-h-screen">
       <StatusBar
         player={player}
+        viewer={viewer}
         me={viewer ? meQuery.data : undefined}
         devMode={devMode}
         users={users}
