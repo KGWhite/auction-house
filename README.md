@@ -8,7 +8,7 @@
 - 測試：testcontainers-go（真實 PostgreSQL）、`go test -race`、k6
 - **全部在 Docker 內執行**：主機只需要 Docker 與 `make`，不用安裝 Go、Node、goose、sqlc、k6、C 編譯器或 PostgreSQL。
 
-不在本里程碑範圍：Redis、WebSocket、訊息佇列、依 IP 限流、ORM。
+不在本里程碑範圍：Redis、訊息佇列、依 IP 限流、ORM。
 
 ## 從零啟動
 
@@ -72,6 +72,8 @@ SUPPLY_INTERVAL=1m
 - `APP_ENV` 沒有設定時就是 `prod`：扮演玩家的標頭無效，`make seed` 也不會建立密碼公開的種子玩家。
 - 對外必須是 HTTPS：session cookie 帶有 `Secure`，瀏覽器只允許 `localhost` 例外。請在 `web` 前面放 TLS 反向代理，並保留原本的 `Host` 標頭。
 - 登入只限制每個名稱的嘗試次數，還沒有依 IP 限流，公開前請在最外層代理對 `/api/login` 與 `/api/register` 設定。
+- `/api/events` 是長連線：最外層代理不可緩衝它的回應，閒置逾時要大於 15 秒。建議在最外層啟用 HTTP/2，瀏覽器才不受每個網站 6 條連線的限制。
+- `DATABASE_URL` 必須直接連到 PostgreSQL，或經由 session 模式的連線池：LISTEN 在 transaction 模式的 PgBouncer 下無法運作。
 
 ## 設定（環境變數）
 
@@ -155,7 +157,8 @@ make demo-race
 4. **冪等**：`(user_id, Idempotency-Key)` 唯一；重送回傳原結果，不會重複凍結金幣；
    同一把鍵用在不同拍賣或金額則回 422。
 5. **結算可重入、可多 worker 並行**：每場拍賣在獨立交易中以 `FOR UPDATE SKIP LOCKED` 鎖定並重新確認狀態。
-6. **隨時可對帳**：`make reconcile` 在一致的快照中檢查 7 組不變量（餘額＝帳本、無負餘額、金幣守恆、
+6. **即時更新只送已提交的狀態**：提交後以 LISTEN/NOTIFY 通知所有 server，由它們重讀資料並以 SSE 推送；漏掉通知時，定期重讀會補上。
+7. **隨時可對帳**：`make reconcile` 在一致的快照中檢查 7 組不變量（餘額＝帳本、無負餘額、金幣守恆、
    進行中拍賣的凍結金額、已結算拍賣的物品與扣款、
    每筆凍結金幣都屬於某場領先中的出價、每次補給恰好入帳一次）。
 
@@ -177,6 +180,7 @@ internal/auction/ 拍賣規則、出價、結算、檢視
 internal/auth/    註冊、登入與伺服器端 session
 internal/wallet/  金幣凍結、解凍、扣款與帳本
 internal/supply/  定期金幣補給
+internal/notify/  以 LISTEN/NOTIFY 通知各 server 有哪些變動
 internal/item/    物品模板與回合刷新
 internal/invariants/ CheckInvariants（測試與 reconcile 共用）
 internal/httpapi/ HTTP handler 與路由
@@ -202,6 +206,7 @@ docs/             decisions.md（設計決策）、benchmarks.md（基準數字�
 | `GET /api/users` | 玩家清單（dev） |
 | `GET /api/auctions?bracket=&type=&sort=` | 拍賣列表（預設只列進行中） |
 | `GET /api/auctions/{id}` | 單場拍賣 |
+| `GET /api/events` | 即時更新（SSE）：`auctions` 給所有人，`me` 只給本人。dev 可用 `?dev_user_id=` 扮演玩家 |
 | `POST /api/auctions/{id}/bids` | 出價 `{"amount": 1103}`，標頭 `Idempotency-Key` 必填 |
 | `GET /api/me`、`/api/me/inbox`、`/api/me/ledger` | 玩家資料、包裹、帳本（最新在前，`limit` / `before_id` 分頁） |
 | `POST /api/me/supply` | 領取補給，回傳 `{"amount": 600}`；時間未到回 `supply_not_ready` 409。下次金額與剩餘秒數在 `GET /api/me` 的 `supply` |

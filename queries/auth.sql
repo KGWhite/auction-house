@@ -19,6 +19,12 @@ SELECT user_id
 FROM sessions
 WHERE token_hash = $1 AND expires_at > now();
 
+-- Which of the given sessions are still valid.
+-- name: ListValidSessions :many
+SELECT token_hash
+FROM sessions
+WHERE token_hash = ANY (sqlc.arg(token_hashes)::bytea[]) AND expires_at > now();
+
 -- name: DeleteSession :exec
 DELETE FROM sessions WHERE token_hash = $1;
 

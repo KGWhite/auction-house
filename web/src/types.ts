@@ -14,6 +14,9 @@ export interface Auction {
   status: string
 }
 
+/** The pushed part of an auction: what can change and is the same for every viewer. */
+export type AuctionChange = Pick<Auction, 'id' | 'current_price' | 'min_next_bid' | 'top_bidder_name' | 'time_band' | 'status'>
+
 export interface User {
   id: number
   name: string

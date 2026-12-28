@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"auctionhouse/internal/db"
+	"auctionhouse/internal/notify"
 	"auctionhouse/internal/wallet"
 )
 
@@ -16,11 +17,13 @@ import (
 type Service struct {
 	pool  *pgxpool.Pool
 	rules Rules
+	pub   *notify.Publisher
 }
 
-// NewService creates a Service.
-func NewService(pool *pgxpool.Pool, rules Rules) *Service {
-	return &Service{pool: pool, rules: rules}
+// NewService creates a Service. Committed changes are announced through pub,
+// which may be nil.
+func NewService(pool *pgxpool.Pool, rules Rules, pub *notify.Publisher) *Service {
+	return &Service{pool: pool, rules: rules, pub: pub}
 }
 
 // Rules returns the rules the service applies.
@@ -35,6 +38,8 @@ type BidResult struct {
 	CurrentPrice int64 // the auction's current price (equals Amount unless replayed after a later bid)
 	MinNextBid   int64 // the minimum amount for the next bid on this auction
 	Replayed     bool  // true when the idempotency key matched an earlier bid
+
+	outbidUserID int64 // the previous top bidder, 0 if none
 }
 
 // PlaceBid places a bid for userID on auctionID inside a single transaction.
@@ -69,6 +74,13 @@ func (s *Service) PlaceBid(ctx context.Context, userID, auctionID, amount int64,
 	})
 	if err != nil {
 		return BidResult{}, err
+	}
+	if !res.Replayed {
+		c := notify.Change{Auctions: []int64{auctionID}, Users: []int64{userID}}
+		if res.outbidUserID != 0 {
+			c.Users = append(c.Users, res.outbidUserID)
+		}
+		s.pub.Publish(c)
 	}
 	return res, nil
 }
@@ -226,14 +238,18 @@ func (s *Service) placeBid(ctx context.Context, q *db.Queries, userID, auctionID
 		return BidResult{}, fmt.Errorf("update auction: %w", err)
 	}
 
-	return BidResult{
+	res := BidResult{
 		BidID:        bid.ID,
 		AuctionID:    auctionID,
 		UserID:       userID,
 		Amount:       amount,
 		CurrentPrice: amount,
 		MinNextBid:   s.rules.MinNextBid(true, a.StartPrice, amount),
-	}, nil
+	}
+	if prev != nil {
+		res.outbidUserID = prev.UserID
+	}
+	return res, nil
 }
 
 // replay returns the stored result of an earlier bid with the same

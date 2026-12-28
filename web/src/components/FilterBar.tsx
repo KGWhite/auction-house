@@ -5,13 +5,14 @@ const BRACKETS = [0, 1, 2, 3, 4, 5]
 
 interface Props {
   filters: Filters
+  live: boolean
   secondsSinceUpdate: number | null
   onChange: (f: Filters) => void
 }
 
 const selectClass = 'rounded border border-slate-300 bg-white px-2 py-1 text-sm'
 
-export function FilterBar({ filters, secondsSinceUpdate, onChange }: Props) {
+export function FilterBar({ filters, live, secondsSinceUpdate, onChange }: Props) {
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg bg-white px-4 py-3 shadow-sm ring-1 ring-slate-200">
       <label className="flex items-center gap-2 text-sm">
@@ -57,8 +58,8 @@ export function FilterBar({ filters, secondsSinceUpdate, onChange }: Props) {
         </select>
       </label>
 
-      <span className="ml-auto text-sm text-slate-500" data-testid="updated-ago">
-        {secondsSinceUpdate === null ? '載入中…' : `${secondsSinceUpdate} 秒前更新`}
+      <span className="ml-auto text-sm text-slate-500" data-testid="update-status">
+        {secondsSinceUpdate === null ? '載入中…' : live ? '即時更新中' : `重新連線中，${secondsSinceUpdate} 秒前更新`}
       </span>
     </div>
   )

@@ -10,17 +10,6 @@ import (
 	"time"
 )
 
-const countInbox = `-- name: CountInbox :one
-SELECT count(*) FROM inbox WHERE user_id = $1
-`
-
-func (q *Queries) CountInbox(ctx context.Context, userID int64) (int64, error) {
-	row := q.db.QueryRow(ctx, countInbox, userID)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const insertInbox = `-- name: InsertInbox :one
 INSERT INTO inbox (user_id, item_id, auction_id, message)
 VALUES ($1, $2, $3, $4)

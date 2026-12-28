@@ -122,7 +122,6 @@ function BidCell({ auction: a, me, viewer }: { auction: Auction; me: Me | undefi
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['auctions'] }),
         queryClient.invalidateQueries({ queryKey: ['me'] }),
-        queryClient.invalidateQueries({ queryKey: ['inbox'] }),
       ])
     },
     onError: async (err) => {

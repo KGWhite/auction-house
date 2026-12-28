@@ -8,6 +8,7 @@ import (
 	"auctionhouse/internal/auction"
 	"auctionhouse/internal/auth"
 	"auctionhouse/internal/db"
+	"auctionhouse/internal/notify"
 )
 
 // Session cookie names. Outside dev the cookie is Secure, and the __Host-
@@ -88,6 +89,7 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 			s.internalError(w, err)
 			return
 		}
+		s.pub.Publish(notify.Change{Sessions: []string{auth.SessionKey(c.Value)}})
 	}
 	s.setSessionCookie(w, "", -1)
 	w.WriteHeader(http.StatusNoContent)

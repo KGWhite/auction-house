@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"auctionhouse/internal/db"
+	"auctionhouse/internal/notify"
 	"auctionhouse/internal/wallet"
 )
 
@@ -73,6 +74,7 @@ const (
 
 func (s *Service) settleOne(ctx context.Context, auctionID int64) (settleOutcome, error) {
 	outcome := outcomeSkipped
+	changed := notify.Change{Auctions: []int64{auctionID}}
 	err := db.InTx(ctx, s.pool, func(q *db.Queries) error {
 		a, err := q.LockDueAuctionForSettle(ctx, auctionID)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -114,10 +116,14 @@ func (s *Service) settleOne(ctx context.Context, auctionID int64) (settleOutcome
 			return err
 		}
 		outcome = outcomeSettled
+		changed.Users = []int64{winner}
 		return nil
 	})
 	if err != nil {
 		return outcomeSkipped, err
+	}
+	if outcome != outcomeSkipped {
+		s.pub.Publish(changed)
 	}
 	return outcome, nil
 }

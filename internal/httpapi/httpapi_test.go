@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"net/http"
 	"net/http/httptest"
 	"os"
 	"reflect"
@@ -23,6 +22,7 @@ import (
 	"auctionhouse/internal/db"
 	"auctionhouse/internal/httpapi"
 	"auctionhouse/internal/item"
+	"auctionhouse/internal/notify"
 	"auctionhouse/internal/testutil"
 )
 
@@ -32,7 +32,8 @@ type harness struct {
 	t       *testing.T
 	pool    *pgxpool.Pool
 	svc     *auction.Service
-	handler http.Handler
+	pub     *notify.Publisher
+	handler *httpapi.Server
 }
 
 func newHarness(t *testing.T, mutate ...func(*config.Config)) *harness {
@@ -43,9 +44,10 @@ func newHarness(t *testing.T, mutate ...func(*config.Config)) *harness {
 	for _, m := range mutate {
 		m(&cfg)
 	}
-	svc := auction.NewService(pool, auction.RulesFromConfig(cfg))
-	h := httpapi.New(cfg, pool, svc, log.New(io.Discard, "", 0))
-	return &harness{t: t, pool: pool, svc: svc, handler: h}
+	pub := notify.NewPublisher(pool, log.New(io.Discard, "", 0))
+	svc := auction.NewService(pool, auction.RulesFromConfig(cfg), pub)
+	h := httpapi.New(cfg, pool, svc, pub, log.New(io.Discard, "", 0))
+	return &harness{t: t, pool: pool, svc: svc, pub: pub, handler: h}
 }
 
 type response struct {

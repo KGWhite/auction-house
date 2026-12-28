@@ -24,7 +24,7 @@ type env struct {
 func newEnv(t *testing.T) env {
 	t.Helper()
 	pool := testutil.Pool(t)
-	return env{pool: pool, svc: auction.NewService(pool, auction.RulesFromConfig(config.Default()))}
+	return env{pool: pool, svc: auction.NewService(pool, auction.RulesFromConfig(config.Default()), nil)}
 }
 
 type bal struct{ avail, frozen int64 }
