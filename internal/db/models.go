@@ -70,10 +70,22 @@ type ItemTemplate struct {
 	MinLevel  int32
 }
 
+type Session struct {
+	TokenHash []byte
+	UserID    int64
+	CreatedAt time.Time
+	ExpiresAt time.Time
+}
+
 type User struct {
 	ID            int64
 	Name          string
 	Level         int32
 	GoldAvailable int64
 	GoldFrozen    int64
+}
+
+type UserCredential struct {
+	UserID       int64
+	PasswordHash string
 }

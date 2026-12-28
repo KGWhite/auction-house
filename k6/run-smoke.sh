@@ -36,7 +36,7 @@ trap cleanup EXIT
 echo "scratch database: $SMOKE_DB_NAME, auction $SMOKE_AUCTION_ID"
 docker rm -f "$SERVER" >/dev/null 2>&1 || true
 $DC run -d --no-deps --name "$SERVER" \
-  -e DATABASE_URL="$SMOKE_DATABASE_URL" -e APP_ENV=dev \
+  -e DATABASE_URL="$SMOKE_DATABASE_URL" -e APP_ENV=prod \
   -e BID_INCREMENT_PERCENT="${SMOKE_INCREMENT_PERCENT:-0}" -e BID_INCREMENT_MIN="${SMOKE_INCREMENT_MIN:-10}" \
   server >/dev/null
 
@@ -52,7 +52,7 @@ echo "increment: ${SMOKE_INCREMENT_PERCENT:-0}% / min ${SMOKE_INCREMENT_MIN:-10}
 
 echo "--- k6"
 $DC run --rm --no-deps -T \
-  -e BASE_URL="http://$SERVER:8080" -e AUCTION_ID="$SMOKE_AUCTION_ID" -e USER_IDS="$SMOKE_USER_IDS" \
+  -e BASE_URL="http://$SERVER:8080" -e AUCTION_ID="$SMOKE_AUCTION_ID" -e SESSION_TOKENS="$SMOKE_SESSION_TOKENS" \
   k6 run /work/k6/smoke.js
 
 echo "--- reconcile"

@@ -17,14 +17,14 @@ func TestLoadDefaults(t *testing.T) {
 	if c != Default() {
 		t.Fatalf("expected defaults, got %+v", c)
 	}
-	if !c.IsDev() {
-		t.Fatal("default APP_ENV should be dev")
+	if c.IsDev() {
+		t.Fatal("development features must be opt-in")
 	}
 }
 
 func TestLoadOverrides(t *testing.T) {
 	c, err := LoadFrom(env(map[string]string{
-		"APP_ENV":               "prod",
+		"APP_ENV":               "dev",
 		"BID_INCREMENT_PERCENT": "7",
 		"BAND_VERY_SHORT":       "10s",
 		"BAND_SHORT":            "20s",
@@ -37,7 +37,7 @@ func TestLoadOverrides(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.IsDev() || c.BidIncrementPercent != 7 || c.BandVeryShort != 10*time.Second ||
+	if !c.IsDev() || c.BidIncrementPercent != 7 || c.BandVeryShort != 10*time.Second ||
 		c.AuctionMaxDuration != 2*time.Second || c.SettleBatchSize != 9 {
 		t.Fatalf("unexpected config %+v", c)
 	}
@@ -51,6 +51,8 @@ func TestLoadInvalid(t *testing.T) {
 		{"ITEMS_PER_BRACKET": "0"},
 		{"BRACKET_MIN": "3", "BRACKET_MAX": "2"},
 		{"SETTLE_INTERVAL": "nonsense"},
+		{"SESSION_TTL": "0s"},
+		{"STARTING_GOLD": "-1"},
 	}
 	for i, m := range cases {
 		if _, err := LoadFrom(env(m)); err == nil {

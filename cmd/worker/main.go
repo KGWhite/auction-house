@@ -1,6 +1,7 @@
 // Command worker runs the background jobs: settling ended auctions every
-// SETTLE_INTERVAL and creating a new auction round every REFRESH_INTERVAL.
-// Several workers may run at once; both jobs are safe under concurrency.
+// SETTLE_INTERVAL, creating a new auction round every REFRESH_INTERVAL and
+// deleting expired sessions. Several workers may run at once; every job is safe
+// under concurrency.
 package main
 
 import (
@@ -23,6 +24,9 @@ import (
 // is made by the database against REFRESH_INTERVAL.
 const refreshPoll = time.Second
 
+// Expired sessions are already refused; deleting them only reclaims space.
+const sessionCleanupInterval = time.Hour
+
 func main() {
 	log.SetFlags(log.LstdFlags | log.Lmsgprefix)
 	log.SetPrefix("worker: ")
@@ -42,7 +46,7 @@ func main() {
 	svc := auction.NewService(pool, auction.RulesFromConfig(cfg))
 	log.Printf("started: settle every %s (batch %d), refresh every %s", cfg.SettleInterval, cfg.SettleBatchSize, cfg.RefreshInterval)
 
-	done := make(chan struct{}, 2)
+	done := make(chan struct{}, 3)
 	go func() {
 		defer func() { done <- struct{}{} }()
 		settleLoop(ctx, svc, cfg)
@@ -51,9 +55,14 @@ func main() {
 		defer func() { done <- struct{}{} }()
 		refreshLoop(ctx, pool, cfg)
 	}()
+	go func() {
+		defer func() { done <- struct{}{} }()
+		sessionCleanupLoop(ctx, pool)
+	}()
 	<-ctx.Done()
-	<-done
-	<-done
+	for range cap(done) {
+		<-done
+	}
 	log.Println("stopped")
 }
 
@@ -92,6 +101,25 @@ func refreshLoop(ctx context.Context, pool *pgxpool.Pool, cfg config.Config) {
 			log.Printf("refresh: %v", err)
 		case created:
 			log.Printf("refresh: round %d with %d auctions", res.RoundID, res.Auctions)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+func sessionCleanupLoop(ctx context.Context, pool *pgxpool.Pool) {
+	ticker := time.NewTicker(sessionCleanupInterval)
+	defer ticker.Stop()
+	for {
+		n, err := db.New(pool).DeleteExpiredSessions(ctx)
+		switch {
+		case err != nil && ctx.Err() == nil:
+			log.Printf("session cleanup: %v", err)
+		case n > 0:
+			log.Printf("session cleanup: deleted %d expired sessions", n)
 		}
 		select {
 		case <-ctx.Done():

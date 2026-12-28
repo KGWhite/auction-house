@@ -49,6 +49,9 @@ func main() {
 	}()
 
 	log.Printf("server: listening on %s (APP_ENV=%s)", cfg.HTTPAddr, cfg.AppEnv)
+	if cfg.IsDev() {
+		log.Printf("server: WARNING: APP_ENV=dev lets anyone act as any player through the %s header; never expose this server publicly", httpapi.DevUserHeader)
+	}
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}

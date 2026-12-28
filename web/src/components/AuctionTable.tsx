@@ -3,15 +3,15 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api, ApiError } from '../api'
 import { formatGold, parseAmount } from '../format'
 import { TIME_BAND_LABELS, TIME_BAND_STYLES, bidAcceptedMessage, bidErrorMessage, bracketLabel, itemTypeLabel } from '../labels'
-import type { Auction, Me } from '../types'
+import type { Auction, Me, Viewer } from '../types'
 
 interface TableProps {
   auctions: Auction[]
   me: Me | undefined
-  userId: number | null
+  viewer: Viewer | null
 }
 
-export function AuctionTable({ auctions, me, userId }: TableProps) {
+export function AuctionTable({ auctions, me, viewer }: TableProps) {
   return (
     <div className="overflow-x-auto rounded-lg bg-white shadow-sm ring-1 ring-slate-200">
       <table className="w-full min-w-[56rem] text-left text-sm">
@@ -32,7 +32,7 @@ export function AuctionTable({ auctions, me, userId }: TableProps) {
               </td>
             </tr>
           ) : (
-            auctions.map((a) => <AuctionRow key={a.id} auction={a} me={me} userId={userId} />)
+            auctions.map((a) => <AuctionRow key={a.id} auction={a} me={me} viewer={viewer} />)
           )}
         </tbody>
       </table>
@@ -40,7 +40,7 @@ export function AuctionTable({ auctions, me, userId }: TableProps) {
   )
 }
 
-function AuctionRow({ auction: a, me, userId }: { auction: Auction; me: Me | undefined; userId: number | null }) {
+function AuctionRow({ auction: a, me, viewer }: { auction: Auction; me: Me | undefined; viewer: Viewer | null }) {
   return (
     <tr className="align-top hover:bg-slate-50/60" data-testid={`auction-${a.id}`}>
       <td className="px-4 py-3">
@@ -73,7 +73,7 @@ function AuctionRow({ auction: a, me, userId }: { auction: Auction; me: Me | und
         </span>
       </td>
       <td className="px-4 py-3">
-        <BidCell auction={a} me={me} userId={userId} />
+        <BidCell auction={a} me={me} viewer={viewer} />
       </td>
     </tr>
   )
@@ -95,7 +95,7 @@ function TopBidder({ auction: a }: { auction: Auction }) {
 
 type Feedback = { kind: 'ok' | 'error'; text: string } | null
 
-function BidCell({ auction: a, me, userId }: { auction: Auction; me: Me | undefined; userId: number | null }) {
+function BidCell({ auction: a, me, viewer }: { auction: Auction; me: Me | undefined; viewer: Viewer | null }) {
   const queryClient = useQueryClient()
   const [value, setValue] = useState(String(a.min_next_bid))
   const [dirty, setDirty] = useState(false)
@@ -115,7 +115,7 @@ function BidCell({ auction: a, me, userId }: { auction: Auction; me: Me | undefi
   }
 
   const bid = useMutation({
-    mutationFn: (amount: number) => api.placeBid(userId!, a.id, amount),
+    mutationFn: (amount: number) => api.placeBid(viewer!, a.id, amount),
     onSuccess: async (res) => {
       setDirty(false)
       show({ kind: 'ok', text: bidAcceptedMessage(res) })
@@ -146,7 +146,7 @@ function BidCell({ auction: a, me, userId }: { auction: Auction; me: Me | undefi
   }
 
   const wrongBracket = me !== undefined && me.level_bracket !== a.level_bracket
-  const disabledReason = userId === null ? '請先選擇玩家' : wrongBracket ? `僅限 ${bracketLabel(a.level_bracket)} 的玩家` : null
+  const disabledReason = viewer === null ? '請先登入' : wrongBracket ? `僅限 ${bracketLabel(a.level_bracket)} 的玩家` : null
   const disabled = disabledReason !== null || a.is_mine || bid.isPending
 
   return (

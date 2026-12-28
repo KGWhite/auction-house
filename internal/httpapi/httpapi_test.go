@@ -39,6 +39,7 @@ func newHarness(t *testing.T, mutate ...func(*config.Config)) *harness {
 	t.Helper()
 	pool := testutil.Pool(t)
 	cfg := config.Default()
+	cfg.AppEnv = "dev" // most tests act as players through the dev header
 	for _, m := range mutate {
 		m(&cfg)
 	}
@@ -461,7 +462,7 @@ func TestDevFeaturesAreOffOutsideDevEnvironment(t *testing.T) {
 	if r := h.do("POST", "/api/dev/refresh", 0, ""); r.status != 404 {
 		t.Errorf("/api/dev/refresh: %d", r.status)
 	}
-	// The identity header is ignored: bidding and /api/me need real auth, which does not exist yet.
+	// The identity header is ignored: bidding and /api/me need a session.
 	if r := h.do("GET", "/api/me", u, ""); r.status != 401 {
 		t.Errorf("/api/me with dev header: %d", r.status)
 	}

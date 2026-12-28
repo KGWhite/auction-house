@@ -34,12 +34,17 @@ type Config struct {
 	ItemsPerBracket int
 	BracketMin      int
 	BracketMax      int
+
+	SessionTTL    time.Duration
+	StartingLevel int   // level of a newly registered player
+	StartingGold  int64 // gold granted to a newly registered player
 }
 
-// Default returns the development defaults.
+// Default returns the defaults. AppEnv is "prod" so that forgetting to set
+// APP_ENV never enables the development-only features.
 func Default() Config {
 	return Config{
-		AppEnv:              "dev",
+		AppEnv:              "prod",
 		HTTPAddr:            ":8080",
 		DatabaseURL:         "postgres://auction:auction@localhost:5432/auction?sslmode=disable",
 		BidIncrementPercent: 5,
@@ -56,6 +61,9 @@ func Default() Config {
 		ItemsPerBracket:     8,
 		BracketMin:          0,
 		BracketMax:          5,
+		SessionTTL:          30 * 24 * time.Hour,
+		StartingLevel:       1,
+		StartingGold:        10_000,
 	}
 }
 
@@ -120,6 +128,9 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 	integer("ITEMS_PER_BRACKET", &c.ItemsPerBracket)
 	integer("BRACKET_MIN", &c.BracketMin)
 	integer("BRACKET_MAX", &c.BracketMax)
+	dur("SESSION_TTL", &c.SessionTTL)
+	integer("STARTING_LEVEL", &c.StartingLevel)
+	i64("STARTING_GOLD", &c.StartingGold)
 
 	if len(errs) > 0 {
 		return c, fmt.Errorf("invalid configuration: %s", strings.Join(errs, "; "))
@@ -143,6 +154,8 @@ func (c Config) Validate() error {
 		return fmt.Errorf("invalid configuration: SETTLE_INTERVAL, SETTLE_BATCH_SIZE and REFRESH_INTERVAL must be positive")
 	case c.ItemsPerBracket <= 0 || c.BracketMin < 0 || c.BracketMax < c.BracketMin:
 		return fmt.Errorf("invalid configuration: need ITEMS_PER_BRACKET>0 and 0<=BRACKET_MIN<=BRACKET_MAX")
+	case c.SessionTTL < time.Minute || c.StartingLevel < 0 || c.StartingGold < 0:
+		return fmt.Errorf("invalid configuration: need SESSION_TTL>=1m, STARTING_LEVEL>=0 and STARTING_GOLD>=0")
 	}
 	return nil
 }

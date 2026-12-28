@@ -8,14 +8,14 @@
 // Required environment (set by k6/run-smoke.sh):
 //   BASE_URL     e.g. http://localhost:18080
 //   AUCTION_ID   the auction everyone bids on
-//   USER_IDS     comma separated player ids (at least 50, all in the auction's bracket)
+//   SESSION_TOKENS  comma separated session tokens, one per player (at least 50, all in the auction's bracket)
 import http from 'k6/http'
 import { sleep } from 'k6'
 import { Counter, Trend } from 'k6/metrics'
 
 const BASE_URL = __ENV.BASE_URL || 'http://localhost:18080'
 const AUCTION_ID = __ENV.AUCTION_ID
-const USER_IDS = (__ENV.USER_IDS || '').split(',').filter(Boolean)
+const SESSION_TOKENS = (__ENV.SESSION_TOKENS || '').split(',').filter(Boolean)
 const VUS = Number(__ENV.VUS || 50)
 const DURATION = __ENV.DURATION || '30s'
 
@@ -48,8 +48,8 @@ function key() {
 }
 
 function userHeaders(extra) {
-  const user = USER_IDS[(__VU - 1) % USER_IDS.length]
-  return Object.assign({ 'X-Dev-User-Id': user, 'Content-Type': 'application/json' }, extra || {})
+  const token = SESSION_TOKENS[(__VU - 1) % SESSION_TOKENS.length]
+  return Object.assign({ Cookie: `__Host-ah_session=${token}`, 'Content-Type': 'application/json' }, extra || {})
 }
 
 function refreshMinNext() {
@@ -58,8 +58,8 @@ function refreshMinNext() {
 }
 
 export function setup() {
-  if (!AUCTION_ID || USER_IDS.length < VUS) {
-    throw new Error(`need AUCTION_ID and at least ${VUS} USER_IDS (got ${USER_IDS.length})`)
+  if (!AUCTION_ID || SESSION_TOKENS.length < VUS) {
+    throw new Error(`need AUCTION_ID and at least ${VUS} SESSION_TOKENS (got ${SESSION_TOKENS.length})`)
   }
 }
 

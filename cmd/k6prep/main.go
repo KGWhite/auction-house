@@ -1,6 +1,6 @@
 // Command k6prep prepares an isolated database for the k6 smoke test: it
 // creates a scratch database, applies the migrations, and inserts the bidders
-// and the one auction they will fight over. `create` prints shell `export`
+// (each with a login session) and the one auction they will fight over. `create` prints shell `export`
 // lines for k6/run-smoke.sh to eval; `drop NAME` removes the scratch database.
 package main
 
@@ -16,6 +16,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"auctionhouse/internal/auth"
 	"auctionhouse/internal/config"
 	"auctionhouse/internal/db"
 )
@@ -87,7 +88,7 @@ func create(ctx context.Context, cfg config.Config, admin *pgxpool.Pool) {
 			log.Fatalf("prepare: %v", err)
 		}
 	}
-	ids := make([]string, 0, bidders)
+	tokens := make([]string, 0, bidders)
 	for i := 1; i <= bidders; i++ {
 		var id int64
 		must(pool.QueryRow(ctx, `INSERT INTO users (name, level, gold_available) VALUES ($1, $2, $3) RETURNING id`,
@@ -95,7 +96,9 @@ func create(ctx context.Context, cfg config.Config, admin *pgxpool.Pool) {
 		_, err := pool.Exec(ctx, `INSERT INTO gold_ledger (user_id, entry_type, delta_available, delta_frozen, ref_type, ref_id)
 			VALUES ($1, 'grant', $2, 0, 'seed', $1)`, id, startingGold)
 		must(err)
-		ids = append(ids, fmt.Sprint(id))
+		token, err := auth.CreateSession(ctx, db.New(pool), id, cfg.SessionTTL)
+		must(err)
+		tokens = append(tokens, token)
 	}
 	var tmpl, item, round, auctionID int64
 	must(pool.QueryRow(ctx, `INSERT INTO item_templates (name, type, base_value, min_level) VALUES ('Smoke Test Blade', 'weapon', $1, 1) RETURNING id`, startPrice).Scan(&tmpl))
@@ -107,7 +110,7 @@ func create(ctx context.Context, cfg config.Config, admin *pgxpool.Pool) {
 	fmt.Printf("export SMOKE_DB_NAME=%s\n", name)
 	fmt.Printf("export SMOKE_DATABASE_URL='%s'\n", dsn)
 	fmt.Printf("export SMOKE_AUCTION_ID=%d\n", auctionID)
-	fmt.Printf("export SMOKE_USER_IDS=%s\n", strings.Join(ids, ","))
+	fmt.Printf("export SMOKE_SESSION_TOKENS=%s\n", strings.Join(tokens, ","))
 }
 
 func withDatabase(rawURL, name string) (string, error) {

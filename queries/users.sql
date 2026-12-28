@@ -40,3 +40,6 @@ UPDATE users
 SET gold_frozen = gold_frozen - sqlc.arg(amount)::bigint
 WHERE id = sqlc.arg(user_id)
   AND gold_frozen >= sqlc.arg(amount)::bigint;
+
+-- name: GetUserByName :one
+SELECT * FROM users WHERE name = $1;

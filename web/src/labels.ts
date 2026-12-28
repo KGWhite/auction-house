@@ -66,7 +66,19 @@ export function errorMessage(err: unknown): string {
     case 'auction_not_found':
       return '找不到這場拍賣'
     case 'unauthorized':
-      return '請先選擇玩家'
+      return '請先登入'
+    case 'invalid_credentials':
+      return '名稱或密碼錯誤'
+    case 'name_taken':
+      return '這個名稱已經有人使用'
+    case 'invalid_name':
+      return '名稱需為 2–20 個字，只能使用文字、數字、- 和 _'
+    case 'invalid_password':
+      return '密碼至少 8 個字，且不能過長'
+    case 'too_many_attempts':
+      return '登入嘗試次數過多，請 5 分鐘後再試'
+    case 'server_busy':
+      return '目前登入人數過多，請稍後再試'
     case 'missing_idempotency_key':
     case 'idempotency_key_reused':
     case 'invalid_request':

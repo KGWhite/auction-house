@@ -165,7 +165,7 @@ func (s *Server) listUsers(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]userJSON, 0, len(users))
 	for _, u := range users {
-		out = append(out, userJSON{ID: u.ID, Name: u.Name, Level: int(u.Level), LevelBracket: auction.Bracket(int(u.Level))})
+		out = append(out, toUserJSON(u))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"users": out})
 }

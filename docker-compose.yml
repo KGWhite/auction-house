@@ -5,7 +5,7 @@
 # Tunables come from .env (see .env.example); every value has a default here.
 
 x-app-env: &app-env
-  APP_ENV: ${APP_ENV:-dev}
+  APP_ENV: ${APP_ENV:-prod}
   DATABASE_URL: postgres://${POSTGRES_USER:-auction}:${POSTGRES_PASSWORD:-auction}@postgres:5432/${POSTGRES_DB:-auction}?sslmode=disable
   BID_INCREMENT_PERCENT: ${BID_INCREMENT_PERCENT:-5}
   BID_INCREMENT_MIN: ${BID_INCREMENT_MIN:-10}
@@ -21,6 +21,9 @@ x-app-env: &app-env
   ITEMS_PER_BRACKET: ${ITEMS_PER_BRACKET:-8}
   BRACKET_MIN: ${BRACKET_MIN:-0}
   BRACKET_MAX: ${BRACKET_MAX:-5}
+  SESSION_TTL: ${SESSION_TTL:-720h}
+  STARTING_LEVEL: ${STARTING_LEVEL:-1}
+  STARTING_GOLD: ${STARTING_GOLD:-10000}
 
 services:
   postgres:
