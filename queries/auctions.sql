@@ -114,3 +114,22 @@ SELECT status, count(*) AS n FROM auctions GROUP BY status ORDER BY status;
 -- Lock-free read of the pricing fields, used when replaying an idempotent bid.
 -- name: GetAuctionPricing :one
 SELECT id, start_price, current_price, top_bidder_id FROM auctions WHERE id = $1;
+
+-- Lock-free look at an auction before queueing for its row lock (see
+-- Service.rejectTooLow). key_used and the price must come from this one
+-- statement, i.e. one snapshot: with separate statements the caller's own bid
+-- and a higher one could commit in between, and a retry would see the new price
+-- but not its bid.
+-- name: PeekAuctionForBid :one
+SELECT a.status,
+       a.level_bracket,
+       a.start_price,
+       a.current_price,
+       a.top_bidder_id,
+       (clock_timestamp() < a.end_at)::boolean AS is_open,
+       u.level                                 AS user_level,
+       EXISTS (SELECT 1 FROM bids b
+               WHERE b.user_id = u.id AND b.idempotency_key = sqlc.arg(idempotency_key))::boolean AS key_used
+FROM auctions a
+JOIN users u ON u.id = sqlc.arg(user_id)
+WHERE a.id = sqlc.arg(auction_id);

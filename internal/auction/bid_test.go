@@ -371,3 +371,68 @@ func TestPingPongBiddingKeepsLedgerBalanced(t *testing.T) {
 		}
 	}
 }
+
+// lockAuction holds the auction's row lock until the test ends.
+func (e env) lockAuction(t *testing.T, id int64) {
+	t.Helper()
+	tx, err := e.pool.Begin(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = tx.Rollback(context.Background()) })
+	if _, err := tx.Exec(context.Background(), `SELECT 1 FROM auctions WHERE id=$1 FOR UPDATE`, id); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestTooLowBidDoesNotWaitForTheAuctionLock(t *testing.T) {
+	e := newEnv(t)
+	alice := testutil.NewUser(t, e.pool, 15, 5000)
+	bob := testutil.NewUser(t, e.pool, 16, 5000)
+	a := testutil.NewAuction(t, e.pool, testutil.AuctionOpts{StartPrice: 1000})
+	bid(t, e, alice, a, 1000, "a1")
+	e.lockAuction(t, a)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_, err := e.svc.PlaceBid(ctx, bob, a, 1049, "b1")
+	if min, ok := auction.MinNextBidFromError(err); !ok || min != 1050 {
+		t.Fatalf("got %v, want bid too low with minimum 1050", err)
+	}
+
+	// The retry of an accepted bid is now below the minimum, yet still replayed.
+	r, err := e.svc.PlaceBid(ctx, alice, a, 1000, "a1")
+	if err != nil || !r.Replayed {
+		t.Fatalf("retry: %+v, %v", r, err)
+	}
+}
+
+// Too-low bids that are also invalid for another reason keep the error the
+// locked check gives them.
+func TestTooLowBidKeepsErrorPrecedence(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	alice := testutil.NewUser(t, e.pool, 15, 5000)
+	bob := testutil.NewUser(t, e.pool, 16, 5000)
+	low := testutil.NewUser(t, e.pool, 5, 5000)
+	a := testutil.NewAuction(t, e.pool, testutil.AuctionOpts{ItemLevel: 15, StartPrice: 1000})
+	ended := testutil.NewAuction(t, e.pool, testutil.AuctionOpts{StartPrice: 1000, Duration: -time.Second})
+	bid(t, e, alice, a, 1000, "a1")
+
+	for _, c := range []struct {
+		name          string
+		user, auction int64
+		key           string
+		want          error
+	}{
+		{"already top bidder", alice, a, "a2", auction.ErrAlreadyTopBidder},
+		{"wrong bracket", low, a, "l1", auction.ErrLevelBracketMismatch},
+		{"ended", bob, ended, "b1", auction.ErrAuctionEnded},
+		{"key reused", alice, a, "a1", auction.ErrIdempotencyKeyReused},
+		{"plain", bob, a, "b2", auction.ErrBidTooLow},
+	} {
+		if _, err := e.svc.PlaceBid(ctx, c.user, c.auction, 1, c.key); !errors.Is(err, c.want) {
+			t.Errorf("%s: got %v, want %v", c.name, err, c.want)
+		}
+	}
+}
