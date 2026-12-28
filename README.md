@@ -3,7 +3,7 @@
 類似網頁遊戲 Gladiatus 拍賣行的競標系統，也是一個學習高併發設計的專案。
 本里程碑的目標是 **規則正確、金幣絕不錯帳、併發下不出錯**；效能與即時性不是這個階段的目標。
 
-- 後端：Go 1.22+、PostgreSQL 16、pgx/v5 + sqlc、goose、`net/http`
+- 後端：Go 1.27、PostgreSQL 19、pgx/v5 + sqlc、goose、`net/http`
 - 前端：React + TypeScript + Vite、TanStack Query、Tailwind CSS（正式環境由 nginx 提供）
 - 測試：testcontainers-go（真實 PostgreSQL）、`go test -race`、k6
 - **全部在 Docker 內執行**：主機只需要 Docker 與 `make`，不用安裝 Go、Node、goose、sqlc、k6、C 編譯器或 PostgreSQL。
@@ -28,13 +28,28 @@ make seed                # 32 個物品模板、第一輪拍賣；開發模式�
 
 | 服務 | 說明 | 埠 |
 | --- | --- | --- |
-| `postgres` | PostgreSQL 16，資料存在 volume `pgdata` | 5432 |
+| `postgres` | PostgreSQL 19，資料存在 volume `pgdata` | 5432 |
 | `migrate` | 一次性：套用 goose 遷移後結束 | — |
 | `server` | API（`cmd/server`） | 8080 |
 | `worker` | 每 2 秒結算、依間隔刷新（`cmd/worker`） | — |
 | `web` | nginx 提供建置後的前端，並把 `/api` 代理到 `server` | 5173 |
 
 埠可在 `.env` 以 `WEB_PORT`、`API_PORT`、`POSTGRES_PORT` 修改。`make down` 停止（保留資料），`make clean` 連資料庫 volume 一起刪除。
+
+### 從 PostgreSQL 16 升級既有資料
+
+PostgreSQL 19 不能直接讀取 16 的資料檔。如果這個 volume 是舊版（`postgres:16`）建立的，`make up` 會停下來並提示，資料不會被更動。請執行一次：
+
+```bash
+make pg-upgrade      # 停止服務 → 備份 → 還原到 19 → 比對每張表的筆數
+make up
+make reconcile       # 確認金幣帳本正確
+```
+
+- 不會刪除任何東西：備份檔留在 `backups/`，舊資料檔移到 volume 內的 `16/data`。中途失敗會自動放回原位。
+- 只搬移 `POSTGRES_DB` 這個資料庫；自己另外建立的資料庫仍在舊資料檔中，指令結束時會列出名稱。
+- 確認無誤後可刪除舊資料檔：`docker compose run --rm --no-deps --entrypoint rm postgres -rf /var/lib/postgresql/16`
+- 不需要保留資料的話，直接 `make clean` 再 `make up`、`make seed`。
 
 ### 快速試玩（縮短拍賣時間）
 
@@ -83,13 +98,14 @@ SUPPLY_INTERVAL=1m
 | `make up` / `make down` / `make clean` | 啟動／停止／停止並刪除資料 |
 | `make ps` / `make logs` | 服務狀態／追蹤記錄 |
 | `make migrate` / `make migrate-down` | 套用／回退一個遷移（`up` 已自動套用） |
+| `make pg-upgrade` | 把 PostgreSQL 16 的資料 volume 升級到 19（保留舊資料與備份） |
 | `make sqlc` | 由 `queries/` 重新產生 `internal/db`（sqlc 容器） |
 | `make seed` | 種子資料（只補上缺少的資料） |
 | `make server` / `make worker` / `make web` | 在前景執行單一服務（看記錄） |
 | `make web-dev` | Vite 熱重載開發伺服器 <http://localhost:5174>（API 代理到 `server`） |
 | `make test` | Go 單元 + 整合 + 併發測試（連 compose 的 PostgreSQL） |
 | `make test-race` | `go test -race -count=10 ./...` |
-| `make test-tc` | 同樣的測試，但改用 testcontainers-go 啟動自己的 `postgres:16`（經 Docker socket） |
+| `make test-tc` | 同樣的測試，但改用 testcontainers-go 啟動自己的 `postgres:19`（經 Docker socket） |
 | `make web-test` | 前端型別檢查與單元測試 |
 | `make reconcile` | 檢查所有不變量，違反時以非零狀態結束 |
 | `make demo-race` | 不安全出價示範，印出被打破的不變量 |
@@ -100,7 +116,7 @@ SUPPLY_INTERVAL=1m
 ```bash
 make test           # 整合測試使用 compose 的 PostgreSQL（TEST_DATABASE_URL 指向它）
 make test-race      # -race，重複 10 次
-make test-tc        # testcontainers-go 預設模式：每個測試套件啟動自己的 postgres:16 容器
+make test-tc        # testcontainers-go 預設模式：每個測試套件啟動自己的 postgres:19 容器
 ```
 
 `make test` / `make test-race` 在 `go` 容器內執行；整合測試在 compose 的 PostgreSQL 上建立並刪除自己的臨時資料庫，
@@ -150,7 +166,7 @@ make demo-race
 ```
 Dockerfile        多階段建置：server、worker、tools、web
 docker-compose.yml 服務與開發工具容器（profiles: tools、dev、bench）
-docker/           nginx.conf、migrate.sh
+docker/           nginx.conf、migrate.sh、pg-upgrade.sh
 cmd/server/       API 伺服器
 cmd/worker/       背景工作者（結算與刷新）
 cmd/reconcile/    帳本對帳工具（共用 internal/invariants 的檢查）

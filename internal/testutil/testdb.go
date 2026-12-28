@@ -1,6 +1,6 @@
 // Package testutil provides database fixtures for integration tests.
 //
-// By default a throwaway PostgreSQL 16 container is started with
+// By default a throwaway PostgreSQL 19 container is started with
 // testcontainers-go. When TEST_DATABASE_URL is set (for environments without
 // Docker) a fresh database is created on that server instead.
 package testutil
@@ -66,7 +66,7 @@ func setup() {
 }
 
 func startContainer(ctx context.Context) (string, error) {
-	ctr, err := tcpostgres.Run(ctx, "postgres:16",
+	ctr, err := tcpostgres.Run(ctx, "postgres:19",
 		tcpostgres.WithDatabase("auction_test"),
 		tcpostgres.WithUsername("auction"),
 		tcpostgres.WithPassword("auction"),
