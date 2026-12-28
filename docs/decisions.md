@@ -83,23 +83,24 @@
 
 ## HTTP API
 
-23. **身分**：僅 `APP_ENV=dev` 時讀取 `X-Dev-User-Id`；非 dev 時 `/api/me*` 與出價一律回 401，
-    因為本里程碑沒有真正的驗證。`/api/users` 與 `/api/dev/*` 在非 dev 時完全不註冊（404）。
-    瀏覽拍賣（列表、單場）不需要身分；沒有身分時 `is_mine` / `i_have_bid` 為 false。
+23. **身分**：正式身分只來自 session cookie（見「登入驗證」）。僅 `APP_ENV=dev` 時讀取 `X-Dev-User-Id`，且優先於 cookie；
+    `/api/users` 與 `/api/dev/*` 在非 dev 時完全不註冊（404）。瀏覽拍賣（列表、單場）不需要身分；
+    沒有身分時 `is_mine` / `i_have_bid` 為 false。
 24. **列表預設列出所有區間**：「預設為目前玩家區間」是前端行為（以玩家所屬區間作為篩選初始值）；
     API 在沒有 `bracket` 參數時回傳所有區間的進行中拍賣。
 25. **出價請求本文**：`{"amount": <整數>}`；浮點數、字串、缺少欄位或多餘資料一律 400 `invalid_request`。
     `Idempotency-Key` 最長 200 字元。成功回 200（重放時 `replayed: true`），不使用 201。
 26. **拍賣列表與單場回應多一個 `has_bids`**（規格欄位清單已包含）。已結算／流標的拍賣不出現在列表，但仍可由 `GET /api/auctions/{id}` 取得。
 27. **錯誤碼**：`bid_too_low`、`already_top_bidder`、`auction_ended`、`insufficient_gold`、`level_bracket_mismatch`、
-    `auction_not_found`、`missing_idempotency_key`、`idempotency_key_reused`、`invalid_request`、`unauthorized`、`not_found`、`internal_error`。
+    `auction_not_found`、`missing_idempotency_key`、`idempotency_key_reused`、`invalid_request`、`unauthorized`、`invalid_credentials`、`too_many_attempts`、`name_taken`、
+    `invalid_name`、`invalid_password`、`server_busy`、`cross_origin`、`not_found`、`internal_error`。
     HTTP 方法不符的請求也回 JSON 格式的 404（沒有 405）。
 28. **帳本分頁**：以 `before_id`（keyset）分頁，`limit` 預設 50、最大 200；回應含 `next_before_id`（沒有下一頁時為 null）。
 
 ## 前端
 
-29. **玩家選擇只存在 React state**（重新整理後回到第一位玩家），符合「選擇結果存在 React state」。
-    兩個瀏覽器分頁因此可以各自扮演不同玩家。
+29. **開發模式扮演的玩家只存在 React state**（重新整理後取消扮演），兩個瀏覽器分頁因此可以各自扮演不同玩家。
+    真正的登入由 cookie 決定，同一個瀏覽器的分頁共用。
 30. **出價輸入框**：玩家沒有手動編輯時，輸入框會跟著輪詢到的 `min_next_bid` 更新；
     編輯後保持玩家輸入，直到出價成功或收到 `bid_too_low`（此時改為新的 `min_next_bid`）。
 31. **玩家只能對自己區間出價**：前端在區間不符時停用出價按鈕並說明原因；後端仍會以
@@ -114,9 +115,27 @@
     結標瞬間測試會抓到結標後被接受的出價。兩者驗證後都已還原。
 34. **`-race` 與 cgo**：`go test -race` 需要 C 編譯器；`go` 容器使用官方 `golang` 映像（含 gcc）並設定 `CGO_ENABLED=1`。
 35. **k6 煙霧測試使用獨立資料庫與獨立 server 容器**：`k6/run-smoke.sh` 透過 `cmd/k6prep` 建立臨時資料庫
-    （50 位同區間玩家＋一場拍賣），啟動另一個 `server` 容器（`ah-smoke-server`）連到它，以 `grafana/k6` 容器跑測試，
+    （50 位已有 session 的同區間玩家＋一場拍賣），啟動另一個 `server` 容器（`ah-smoke-server`，`APP_ENV=prod`，走真正的 session 驗證）連到它，以 `grafana/k6` 容器跑測試，
     跑完後對該資料庫執行 reconcile 並刪除資料庫。
     這樣不會污染開發資料，也讓數字可重現。
 36. **煙霧測試的出價增額為線性（`BID_INCREMENT_PERCENT=0`、`BID_INCREMENT_MIN=10`）**：預設 5% 的增額讓價格
     指數成長，約數百筆成功出價後就超過任何玩家的餘額，之後只剩「金幣不足」。為了讓 30 秒內持續測到真實的成功出價路徑，
     壓測使用線性增額；數字與影響見 `docs/benchmarks.md`。
+
+## 登入驗證
+
+37. **帳號密碼＋伺服器端 session，不用第三方登入或 JWT**：不需要申請外部帳號，登出也能立即生效。
+    cookie 內是 256 位元亂數，資料庫（`sessions`）只存它的 SHA-256。cookie 為 `HttpOnly`、`SameSite=Lax`，
+    非 dev 時再加 `Secure` 與 `__Host-` 前綴。寫入請求另以標準函式庫的 `http.CrossOriginProtection` 擋下跨來源請求。
+38. **每個請求以主鍵查一次 session，不做快取**：曾試過行程內快取，壓測看不出差別（見 `docs/benchmarks.md`），
+    而快取會讓其他伺服器上的登出延後生效，因此移除。有效期限固定（`SESSION_TTL`），不在每次請求延長，避免讀取路徑產生寫入。
+    worker 每小時刪除過期的 session。
+39. **密碼以 Argon2id 雜湊**（19 MiB、2 回合，OWASP 的最低建議），存在獨立的 `user_credentials` 表，讀取玩家時不會載入。
+    同時進行的雜湊數不超過 CPU 數的一半，避免大量登入搶走出價所需的 CPU；排隊超過 5 秒回 503。
+40. **每個名稱 5 分鐘內最多 10 次登入嘗試**，登入成功即歸零。計數在各 server 行程的記憶體中。
+    代價是別人可以故意鎖住某位玩家的登入，但已登入的 session 不受影響。
+41. **`APP_ENV` 預設改為 `prod`**：忘記設定時得到的是需要登入的版本，而不是任何人都能扮演別人的版本。
+    `make seed` 在非 dev 時不建立種子玩家，因為他們的密碼是公開的。
+42. **玩家名稱**：先做 NFKC 正規化，2–20 個字，只允許文字、數字、`-`、`_`；不分大小寫唯一（`lower(name)` 唯一索引）。
+43. **新玩家為 1 級、10000 金幣**（`STARTING_LEVEL`、`STARTING_GOLD`）：金幣與種子玩家相同，並寫入帳本。
+    目前沒有升級機制，所以新玩家都在 0–9 級區間。

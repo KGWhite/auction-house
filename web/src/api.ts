@@ -1,4 +1,4 @@
-import type { Auction, BidResponse, Filters, InboxItem, Me, User } from './types'
+import type { Auction, BidResponse, Filters, InboxItem, Me, Session, User, Viewer } from './types'
 
 export class ApiError extends Error {
   status: number
@@ -16,14 +16,15 @@ export class ApiError extends Error {
 
 interface RequestOptions {
   method?: string
-  userId?: number | null
+  viewer?: Viewer | null
   body?: unknown
   idempotencyKey?: string
 }
 
 async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json' }
-  if (opts.userId) headers['X-Dev-User-Id'] = String(opts.userId)
+  // A logged in player is identified by the session cookie, which the browser adds.
+  if (opts.viewer?.impersonated) headers['X-Dev-User-Id'] = String(opts.viewer.id)
   if (opts.idempotencyKey) headers['Idempotency-Key'] = opts.idempotencyKey
   if (opts.body !== undefined) headers['Content-Type'] = 'application/json'
 
@@ -83,24 +84,30 @@ export function isOutcomeUnknown(err: unknown): boolean {
 const unresolvedBidKeys = new Map<string, string>()
 
 export const api = {
+  session: () => request<Session>('/api/session'),
+  login: (name: string, password: string) =>
+    request<{ player: User }>('/api/login', { method: 'POST', body: { name, password } }),
+  register: (name: string, password: string) =>
+    request<{ player: User }>('/api/register', { method: 'POST', body: { name, password } }),
+  logout: () => request<null>('/api/logout', { method: 'POST' }),
   users: () => request<{ users: User[] }>('/api/users').then((r) => r.users),
-  me: (userId: number) => request<Me>('/api/me', { userId }),
-  inbox: (userId: number) => request<{ items: InboxItem[] }>('/api/me/inbox', { userId }).then((r) => r.items),
-  auctions: (userId: number | null, f: Filters) =>
-    request<{ auctions: Auction[] }>(auctionsPath(f), { userId }).then((r) => r.auctions),
+  me: (viewer: Viewer) => request<Me>('/api/me', { viewer }),
+  inbox: (viewer: Viewer) => request<{ items: InboxItem[] }>('/api/me/inbox', { viewer }).then((r) => r.items),
+  auctions: (viewer: Viewer | null, f: Filters) =>
+    request<{ auctions: Auction[] }>(auctionsPath(f), { viewer }).then((r) => r.auctions),
   /**
    * Repeating a bid whose outcome is unknown (timeout, 5xx) reuses its
    * Idempotency-Key, so the server replays the original result if it did go
    * through. Once the server has accepted or rejected it, the next call is a new bid.
    */
-  placeBid: async (userId: number, auctionId: number, amount: number) => {
-    const bid = `${userId}:${auctionId}:${amount}`
+  placeBid: async (viewer: Viewer, auctionId: number, amount: number) => {
+    const bid = `${viewer.id}:${auctionId}:${amount}`
     const idempotencyKey = unresolvedBidKeys.get(bid) ?? newIdempotencyKey()
     unresolvedBidKeys.set(bid, idempotencyKey)
     try {
       const res = await request<BidResponse>(`/api/auctions/${auctionId}/bids`, {
         method: 'POST',
-        userId,
+        viewer,
         body: { amount },
         idempotencyKey,
       })

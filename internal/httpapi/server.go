@@ -13,11 +13,12 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"auctionhouse/internal/auction"
+	"auctionhouse/internal/auth"
 	"auctionhouse/internal/config"
 	"auctionhouse/internal/db"
 )
 
-// DevUserHeader identifies the acting player in development mode.
+// DevUserHeader lets a request act as any player, in development mode only.
 const DevUserHeader = "X-Dev-User-Id"
 
 // Server wires the HTTP handlers to the domain services.
@@ -25,23 +26,28 @@ type Server struct {
 	cfg     config.Config
 	pool    *pgxpool.Pool
 	auction *auction.Service
+	auth    *auth.Service
 	queries *db.Queries
 	logger  *log.Logger
 }
 
 // New builds the HTTP handler. Development-only routes (/api/users and
-// /api/dev/*) are registered only when cfg.AppEnv is "dev"; outside dev there
-// is no way to identify a player yet, so /api/me and bidding answer 401.
+// /api/dev/*) are registered only when cfg.AppEnv is "dev"; outside dev the
+// session cookie is the only way to act as a player.
 func New(cfg config.Config, pool *pgxpool.Pool, svc *auction.Service, logger *log.Logger) http.Handler {
 	if logger == nil {
 		logger = log.Default()
 	}
-	s := &Server{cfg: cfg, pool: pool, auction: svc, queries: db.New(pool), logger: logger}
+	s := &Server{cfg: cfg, pool: pool, auction: svc, auth: auth.NewService(pool, cfg), queries: db.New(pool), logger: logger}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/auctions", s.listAuctions)
 	mux.HandleFunc("GET /api/auctions/{id}", s.getAuction)
 	mux.HandleFunc("POST /api/auctions/{id}/bids", s.placeBid)
+	mux.HandleFunc("GET /api/session", s.getSession)
+	mux.HandleFunc("POST /api/register", s.register)
+	mux.HandleFunc("POST /api/login", s.login)
+	mux.HandleFunc("POST /api/logout", s.logout)
 	mux.HandleFunc("GET /api/me", s.getMe)
 	mux.HandleFunc("GET /api/me/inbox", s.getInbox)
 	mux.HandleFunc("GET /api/me/ledger", s.getLedger)
@@ -52,7 +58,13 @@ func New(cfg config.Config, pool *pgxpool.Pool, svc *auction.Service, logger *lo
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "no such endpoint")
 	})
-	return s.middleware(mux)
+	// The session cookie is sent automatically by browsers, so state-changing
+	// requests from other origins must be refused.
+	csrf := http.NewCrossOriginProtection()
+	csrf.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, http.StatusForbidden, "cross_origin", "cross-origin request refused")
+	}))
+	return s.middleware(csrf.Handler(mux))
 }
 
 func (s *Server) middleware(next http.Handler) http.Handler {
@@ -88,28 +100,40 @@ func (r *statusRecorder) Write(b []byte) (int, error) {
 	return r.ResponseWriter.Write(b)
 }
 
-// viewerID returns the player id from the dev header, or 0 when absent,
-// malformed, or when development mode is off.
-func (s *Server) viewerID(r *http.Request) int64 {
-	if !s.cfg.IsDev() {
-		return 0
+// viewerID returns the acting player's id, or 0 for an anonymous request. In
+// development mode the dev header, when present, wins over the session.
+func (s *Server) viewerID(r *http.Request) (int64, error) {
+	if s.cfg.IsDev() {
+		if v := strings.TrimSpace(r.Header.Get(DevUserHeader)); v != "" {
+			id, err := strconv.ParseInt(v, 10, 64)
+			if err != nil || id <= 0 {
+				return 0, nil
+			}
+			return id, nil
+		}
 	}
-	v := strings.TrimSpace(r.Header.Get(DevUserHeader))
-	if v == "" {
-		return 0
-	}
-	id, err := strconv.ParseInt(v, 10, 64)
-	if err != nil || id <= 0 {
-		return 0
-	}
-	return id
+	return s.sessionUserID(r)
 }
 
-// requireUser returns the acting player id or writes a 401 and returns false.
+// sessionUserID returns the player id of the session cookie, or 0 without a
+// valid session.
+func (s *Server) sessionUserID(r *http.Request) (int64, error) {
+	c, err := r.Cookie(s.sessionCookieName())
+	if err != nil {
+		return 0, nil
+	}
+	return s.auth.Authenticate(r.Context(), c.Value)
+}
+
+// requireUser returns the acting player id, or writes an error and returns false.
 func (s *Server) requireUser(w http.ResponseWriter, r *http.Request) (int64, bool) {
-	id := s.viewerID(r)
+	id, err := s.viewerID(r)
+	if err != nil {
+		s.internalError(w, err)
+		return 0, false
+	}
 	if id == 0 {
-		writeError(w, http.StatusUnauthorized, "unauthorized", "a valid "+DevUserHeader+" header is required")
+		writeError(w, http.StatusUnauthorized, "unauthorized", "log in first")
 		return 0, false
 	}
 	return id, true

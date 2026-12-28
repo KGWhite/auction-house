@@ -69,7 +69,12 @@ func (s *Server) listAuctions(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "unknown sort order")
 		return
 	}
-	views, err := s.auction.ListViews(r.Context(), s.viewerID(r), f)
+	viewer, err := s.viewerID(r)
+	if err != nil {
+		s.internalError(w, err)
+		return
+	}
+	views, err := s.auction.ListViews(r.Context(), viewer, f)
 	if err != nil {
 		s.internalError(w, err)
 		return
@@ -86,7 +91,12 @@ func (s *Server) getAuction(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	v, err := s.auction.GetView(r.Context(), s.viewerID(r), id)
+	viewer, err := s.viewerID(r)
+	if err != nil {
+		s.internalError(w, err)
+		return
+	}
+	v, err := s.auction.GetView(r.Context(), viewer, id)
 	if err != nil {
 		s.writeAuctionError(w, err)
 		return

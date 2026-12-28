@@ -21,6 +21,17 @@ export interface User {
   level_bracket: number
 }
 
+/** Who requests act as. Impersonation works only when the API runs with APP_ENV=dev. */
+export interface Viewer {
+  id: number
+  impersonated: boolean
+}
+
+export interface Session {
+  player: User | null
+  dev_mode: boolean
+}
+
 export interface Me extends User {
   gold_available: number
   gold_frozen: number

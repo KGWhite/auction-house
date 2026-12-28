@@ -8,20 +8,21 @@
 - 測試：testcontainers-go（真實 PostgreSQL）、`go test -race`、k6
 - **全部在 Docker 內執行**：主機只需要 Docker 與 `make`，不用安裝 Go、Node、goose、sqlc、k6、C 編譯器或 PostgreSQL。
 
-不在本里程碑範圍：Redis、WebSocket、訊息佇列、真正的登入驗證、限流、ORM。
+不在本里程碑範圍：Redis、WebSocket、訊息佇列、依 IP 限流、ORM。
 
 ## 從零啟動
 
 先決條件：Docker（含 Compose v2）與 `make`（Debian/Ubuntu：`sudo apt install make`）。
 
 ```bash
-cp .env.example .env     # 選用；不複製就使用預設值
+cp .env.example .env     # 開發模式（APP_ENV=dev）；不複製就是正式模式
 make up                  # 建置映像，啟動 PostgreSQL → 遷移 → server、worker、web，等到健康為止
-make seed                # 6 位玩家（各 10000 金幣）、32 個物品模板、第一輪拍賣
+make seed                # 32 個物品模板、第一輪拍賣；開發模式另建 6 位玩家（各 10000 金幣）
 ```
 
-打開 <http://localhost:5173>。用兩個瀏覽器分頁各選一位同區間的玩家（例如「卡爾 23 級」與「黛安 24 級」，都在 20–29 級），
+打開 <http://localhost:5173>。可以建立帳號登入，或在開發模式用兩個瀏覽器分頁各扮演一位同區間的玩家（例如「卡爾 23 級」與「黛安 24 級」，都在 20–29 級），
 就能完整玩一輪：出價、被超越（金幣立刻退回）、結標得標、在「包裹」看到物品。
+種子玩家也能登入，密碼都是 `auction-dev`。
 
 `make up` 會啟動這些容器：
 
@@ -50,13 +51,21 @@ BAND_LONG=60s
 
 要立刻再刷新一輪：`POST http://localhost:8080/api/dev/refresh`（僅 `APP_ENV=dev`）。
 
+### 正式環境
+
+- `APP_ENV` 沒有設定時就是 `prod`：扮演玩家的標頭無效，`make seed` 也不會建立密碼公開的種子玩家。
+- 對外必須是 HTTPS：session cookie 帶有 `Secure`，瀏覽器只允許 `localhost` 例外。請在 `web` 前面放 TLS 反向代理，並保留原本的 `Host` 標頭。
+- 登入只限制每個名稱的嘗試次數，還沒有依 IP 限流，公開前請在最外層代理對 `/api/login` 與 `/api/register` 設定。
+
 ## 設定（環境變數）
 
 完整清單見 [.env.example](.env.example)，compose 會自動讀取 `.env`，每個值都有預設。重點：
 
 | 變數 | 預設 | 說明 |
 | --- | --- | --- |
-| `APP_ENV` | `dev` | 只有 `dev` 才啟用 `X-Dev-User-Id`、`/api/users`、`/api/dev/*` |
+| `APP_ENV` | `prod` | 只有 `dev` 才啟用 `X-Dev-User-Id`、`/api/users`、`/api/dev/*`（`.env.example` 設為 `dev`） |
+| `STARTING_LEVEL` / `STARTING_GOLD` | `1` / `10000` | 新註冊玩家的等級與金幣 |
+| `SESSION_TTL` | `720h` | 登入有效時間 |
 | `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | `auction` | 容器內的 `DATABASE_URL` 由這三個組成 |
 | `BID_INCREMENT_PERCENT` / `BID_INCREMENT_MIN` | `5` / `10` | 最低下一口價 = 現價 + max(ceil(現價×%), 最小增額) |
 | `BAND_VERY_SHORT` … `BAND_LONG` | `2m 5m 10m 20m` | 時間區間門檻 |
@@ -72,7 +81,7 @@ BAND_LONG=60s
 | `make ps` / `make logs` | 服務狀態／追蹤記錄 |
 | `make migrate` / `make migrate-down` | 套用／回退一個遷移（`up` 已自動套用） |
 | `make sqlc` | 由 `queries/` 重新產生 `internal/db`（sqlc 容器） |
-| `make seed` | 種子資料（已有玩家時不做事） |
+| `make seed` | 種子資料（只補上缺少的資料） |
 | `make server` / `make worker` / `make web` | 在前景執行單一服務（看記錄） |
 | `make web-dev` | Vite 熱重載開發伺服器 <http://localhost:5174>（API 代理到 `server`） |
 | `make test` | Go 單元 + 整合 + 併發測試（連 compose 的 PostgreSQL） |
@@ -146,6 +155,7 @@ cmd/demo-race/    故意不安全的出價示範（教學用）
 cmd/seed/         種子資料
 cmd/k6prep/       k6 煙霧測試的獨立資料庫準備工具
 internal/auction/ 拍賣規則、出價、結算、檢視
+internal/auth/    註冊、登入與伺服器端 session
 internal/wallet/  金幣凍結、解凍、扣款與帳本
 internal/item/    物品模板與回合刷新
 internal/invariants/ CheckInvariants（測試與 reconcile 共用）
@@ -162,10 +172,13 @@ docs/             decisions.md（設計決策）、benchmarks.md（基準數字�
 
 ## HTTP API 摘要
 
-開發用身分：以標頭 `X-Dev-User-Id` 指定玩家（僅 `APP_ENV=dev`）。
+身分由登入後的 session cookie 決定。`APP_ENV=dev` 時可另以標頭 `X-Dev-User-Id` 扮演任何玩家，優先於 cookie。
 
 | 方法與路徑 | 說明 |
 | --- | --- |
+| `POST /api/register` | 建立玩家並登入 `{"name": "...", "password": "..."}` |
+| `POST /api/login`、`POST /api/logout` | 登入（本文同上）／登出 |
+| `GET /api/session` | 目前登入的玩家（未登入時 `player` 為 null）與是否為開發模式 |
 | `GET /api/users` | 玩家清單（dev） |
 | `GET /api/auctions?bracket=&type=&sort=` | 拍賣列表（預設只列進行中） |
 | `GET /api/auctions/{id}` | 單場拍賣 |
@@ -174,7 +187,8 @@ docs/             decisions.md（設計決策）、benchmarks.md（基準數字�
 | `POST /api/dev/refresh` | 立即刷新一輪（dev） |
 
 出價錯誤：`bid_too_low` 409（附 `min_next_bid`）、`already_top_bidder` 409、`auction_ended` 410、
-`insufficient_gold` / `level_bracket_mismatch` / `idempotency_key_reused` 422、`auction_not_found` 404、缺少冪等鍵 400。
+`insufficient_gold` / `level_bracket_mismatch` / `idempotency_key_reused` 422、`auction_not_found` 404、缺少冪等鍵 400、未登入 401。
+登入與註冊錯誤：`invalid_credentials` 401、`too_many_attempts` 429、`name_taken` 409、`invalid_name` / `invalid_password` 400、`server_busy` 503。
 錯誤格式：`{"error": {"code": "bid_too_low", "message": "...", "min_next_bid": 1103}}`。
 
 ## 基準測試

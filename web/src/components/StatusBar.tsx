@@ -2,38 +2,58 @@ import type { Me, User } from '../types'
 import { formatGold } from '../format'
 
 interface Props {
-  users: User[]
-  userId: number | null
+  player: User | null
   me: Me | undefined
-  onSelectUser: (id: number) => void
+  devMode: boolean
+  users: User[] // players that can be impersonated; only filled in dev mode
+  impersonatedId: number | null
+  loggingOut: boolean
+  onImpersonate: (id: number | null) => void
+  onLogout: () => void
 }
 
-export function StatusBar({ users, userId, me, onSelectUser }: Props) {
+export function StatusBar({ player, me, devMode, users, impersonatedId, loggingOut, onImpersonate, onLogout }: Props) {
   return (
     <header className="border-b border-slate-200 bg-white shadow-sm">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-3 px-4 py-3">
-        <div className="flex items-center gap-2">
-          <h1 className="text-xl font-bold tracking-wide">拍賣行</h1>
-          <span className="rounded bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800 ring-1 ring-amber-200">
-            開發模式
-          </span>
-        </div>
+        <h1 className="text-xl font-bold tracking-wide">拍賣行</h1>
 
-        <label className="flex items-center gap-2 text-sm">
-          <span className="text-slate-500">玩家</span>
-          <select
-            className="rounded border border-slate-300 bg-white px-2 py-1"
-            value={userId ?? ''}
-            onChange={(e) => onSelectUser(Number(e.target.value))}
-            aria-label="切換玩家"
-          >
-            {users.map((u) => (
-              <option key={u.id} value={u.id}>
-                {u.name}（{u.level} 級）
-              </option>
-            ))}
-          </select>
-        </label>
+        {devMode && (
+          <label className="flex items-center gap-2 text-sm">
+            <span className="rounded bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800 ring-1 ring-amber-200">
+              開發模式
+            </span>
+            <select
+              className="rounded border border-slate-300 bg-white px-2 py-1"
+              value={impersonatedId ?? ''}
+              onChange={(e) => onImpersonate(e.target.value === '' ? null : Number(e.target.value))}
+              aria-label="扮演玩家"
+            >
+              <option value="">不扮演玩家</option>
+              {users.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.name}（{u.level} 級）
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+
+        {player && impersonatedId === null && (
+          <div className="flex items-center gap-3 text-sm">
+            <span data-testid="player-name">
+              <span className="font-semibold">{player.name}</span>（{player.level} 級）
+            </span>
+            <button
+              type="button"
+              className="text-indigo-600 hover:underline disabled:text-slate-400"
+              disabled={loggingOut}
+              onClick={onLogout}
+            >
+              登出
+            </button>
+          </div>
+        )}
 
         <dl className="ml-auto flex flex-wrap items-center gap-x-6 gap-y-1 text-sm">
           <div className="flex items-baseline gap-1.5">

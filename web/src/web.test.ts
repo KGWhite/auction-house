@@ -5,6 +5,8 @@ import { bidAcceptedMessage, bidErrorMessage, bracketLabel, errorMessage } from 
 
 afterEach(() => vi.unstubAllGlobals())
 
+const dev = (id: number) => ({ id, impersonated: true })
+
 function stubFetch(status: number, body: unknown) {
   const fn = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(JSON.stringify(body), { status }))
   vi.stubGlobal('fetch', fn)
@@ -58,8 +60,8 @@ describe('api client', () => {
 
   it('generates a fresh idempotency key once a bid has succeeded', async () => {
     const fetchMock = stubFetch(200, { bid_id: 1, auction_id: 7, amount: 1000, current_price: 1000, min_next_bid: 1050, replayed: false })
-    await api.placeBid(3, 7, 1000)
-    await api.placeBid(3, 7, 1000)
+    await api.placeBid(dev(3), 7, 1000)
+    await api.placeBid(dev(3), 7, 1000)
     const keys = fetchMock.mock.calls.map((c) => (c[1] as RequestInit).headers as Record<string, string>).map((h) => h['Idempotency-Key'])
     expect(keys).toHaveLength(2)
     expect(keys[0]).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
@@ -69,6 +71,19 @@ describe('api client', () => {
     expect(init.body).toBe('{"amount":1000}')
   })
 
+  it('sends the impersonation header only when impersonating', async () => {
+    const fetchMock = stubFetch(200, {})
+    await api.me({ id: 3, impersonated: false })
+    await api.me(dev(3))
+    const sent = fetchMock.mock.calls.map((c) => (c[1]!.headers as Record<string, string>)['X-Dev-User-Id'])
+    expect(sent).toEqual([undefined, '3'])
+  })
+
+  it('accepts the empty response of a logout', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 204 })))
+    await expect(api.logout()).resolves.toBeNull()
+  })
+
   // Bids the same amount twice; the first attempt gets the given outcome.
   async function keysAfterFirst(first: () => Promise<Response>, auctionId: number) {
     const ok = { bid_id: 1, auction_id: auctionId, amount: 1000, current_price: 1000, min_next_bid: 1050, replayed: false }
@@ -76,8 +91,8 @@ describe('api client', () => {
       .fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(JSON.stringify(ok)))
       .mockImplementationOnce(first)
     vi.stubGlobal('fetch', fn)
-    await expect(api.placeBid(3, auctionId, 1000)).rejects.toBeInstanceOf(ApiError)
-    await api.placeBid(3, auctionId, 1000)
+    await expect(api.placeBid(dev(3), auctionId, 1000)).rejects.toBeInstanceOf(ApiError)
+    await api.placeBid(dev(3), auctionId, 1000)
     return fn.mock.calls.map((c) => (c[1]!.headers as Record<string, string>)['Idempotency-Key'])
   }
 
@@ -96,22 +111,22 @@ describe('api client', () => {
   it('does not share an unresolved key with another amount', async () => {
     const fn = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit): Promise<Response> => { throw new TypeError('failed') })
     vi.stubGlobal('fetch', fn)
-    await api.placeBid(3, 23, 1000).catch(() => {})
-    await api.placeBid(3, 23, 1100).catch(() => {})
+    await api.placeBid(dev(3), 23, 1000).catch(() => {})
+    await api.placeBid(dev(3), 23, 1100).catch(() => {})
     const keys = fn.mock.calls.map((c) => (c[1]!.headers as Record<string, string>)['Idempotency-Key'])
     expect(keys[1]).not.toBe(keys[0])
   })
 
   it('exposes min_next_bid from a 409 bid_too_low response', async () => {
     stubFetch(409, { error: { code: 'bid_too_low', message: 'too low', min_next_bid: 1103 } })
-    const err = await api.placeBid(1, 1, 5).catch((e) => e)
+    const err = await api.placeBid(dev(1), 1, 5).catch((e) => e)
     expect(err).toBeInstanceOf(ApiError)
     expect(err).toMatchObject({ status: 409, code: 'bid_too_low', minNextBid: 1103 })
   })
 
   it('turns network failures into an ApiError', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('failed') }))
-    await expect(api.me(1)).rejects.toMatchObject({ code: 'network_error' })
+    await expect(api.me(dev(1))).rejects.toMatchObject({ code: 'network_error' })
   })
 
   it('newIdempotencyKey is unique', () => {

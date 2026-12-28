@@ -1,13 +1,18 @@
-// Command seed inserts the development data set: six players with 10000 gold
-// each (granted through the ledger), the item templates and one auction round.
-// It is a no-op when players already exist.
+// Command seed inserts the item templates and the first auction round. With
+// APP_ENV=dev it also creates six players with 10000 gold each (granted through
+// the ledger) and a well-known password; anywhere else those accounts would be
+// an open door, so they are skipped. Running it again only adds what is missing.
 package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 
+	"github.com/jackc/pgx/v5"
+
+	"auctionhouse/internal/auth"
 	"auctionhouse/internal/config"
 	"auctionhouse/internal/db"
 	"auctionhouse/internal/item"
@@ -28,7 +33,10 @@ var players = []player{
 	{"菲歐娜", 48},
 }
 
-const startingGold = 10000
+const (
+	startingGold = 10000
+	devPassword  = "auction-dev"
+)
 
 func main() {
 	log.SetFlags(0)
@@ -43,41 +51,57 @@ func main() {
 	}
 	defer pool.Close()
 
-	var seeded bool
+	var newPlayers, newTemplates int
 	err = db.InTx(ctx, pool, func(q *db.Queries) error {
-		n, err := q.CountUsers(ctx)
-		if err != nil {
-			return err
-		}
-		if n > 0 {
-			return nil
-		}
-		for _, p := range players {
-			u, err := q.CreateUser(ctx, db.CreateUserParams{Name: p.name, Level: p.level})
-			if err != nil {
-				return fmt.Errorf("create user %s: %w", p.name, err)
-			}
-			if err := wallet.Grant(ctx, q, u.ID, startingGold, u.ID); err != nil {
-				return fmt.Errorf("grant gold to %s: %w", p.name, err)
+		if cfg.IsDev() {
+			for _, p := range players {
+				created, err := seedPlayer(ctx, q, p)
+				if err != nil {
+					return fmt.Errorf("player %s: %w", p.name, err)
+				}
+				if created {
+					newPlayers++
+				}
 			}
 		}
-		if _, err := item.SeedTemplates(ctx, q); err != nil {
-			return err
-		}
-		seeded = true
-		return nil
+		newTemplates, err = item.SeedTemplates(ctx, q)
+		return err
 	})
 	if err != nil {
 		log.Fatalf("seed: %v", err)
 	}
-	if !seeded {
-		log.Println("seed: players already exist, nothing to do")
+	if cfg.IsDev() {
+		log.Printf("seed: created %d players; all %d seed players log in with password %q", newPlayers, len(players), devPassword)
+	} else {
+		log.Printf("seed: APP_ENV=%s, no players created", cfg.AppEnv)
+	}
+	if newTemplates == 0 {
+		log.Println("seed: item templates already exist")
 		return
 	}
 	res, err := item.Refresh(ctx, pool, cfg, nil)
 	if err != nil {
 		log.Fatalf("seed refresh: %v", err)
 	}
-	log.Printf("seed: created %d players, %d templates, round %d with %d auctions",
-		len(players), len(item.DefaultTemplates()), res.RoundID, res.Auctions)
+	log.Printf("seed: %d templates, round %d with %d auctions", newTemplates, res.RoundID, res.Auctions)
+}
+
+// seedPlayer creates the player if needed and makes sure they have a password
+// (databases seeded before passwords existed have players without one).
+func seedPlayer(ctx context.Context, q *db.Queries, p player) (created bool, err error) {
+	u, err := q.GetUserByName(ctx, p.name)
+	if errors.Is(err, pgx.ErrNoRows) {
+		created = true
+		if u, err = q.CreateUser(ctx, db.CreateUserParams{Name: p.name, Level: p.level}); err != nil {
+			return false, err
+		}
+		if err := wallet.Grant(ctx, q, u.ID, startingGold, u.ID); err != nil {
+			return false, err
+		}
+	}
+	if err != nil {
+		return false, err
+	}
+	_, err = q.CreateCredentials(ctx, db.CreateCredentialsParams{UserID: u.ID, PasswordHash: auth.HashPassword(devPassword)})
+	return created, err
 }
