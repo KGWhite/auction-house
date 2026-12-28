@@ -28,17 +28,18 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
   if (opts.body !== undefined) headers['Content-Type'] = 'application/json'
 
   let res: Response
+  let text: string
   try {
     res = await fetch(path, {
       method: opts.method ?? 'GET',
       headers,
       body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
     })
+    text = await res.text()
   } catch {
     throw new ApiError(0, 'network_error', 'network error')
   }
 
-  const text = await res.text()
   let data: unknown = null
   if (text) {
     try {
@@ -72,18 +73,42 @@ export function auctionsPath(f: Filters): string {
   return `/api/auctions?${p.toString()}`
 }
 
+/** True when a failed request may still have been carried out by the server. */
+export function isOutcomeUnknown(err: unknown): boolean {
+  return !(err instanceof ApiError) || err.status < 400 || err.status >= 500
+}
+
+// Keys of bids without a definitive answer yet. Module state, so a retry still
+// finds its key after the table row was unmounted (e.g. by changing a filter).
+const unresolvedBidKeys = new Map<string, string>()
+
 export const api = {
   users: () => request<{ users: User[] }>('/api/users').then((r) => r.users),
   me: (userId: number) => request<Me>('/api/me', { userId }),
   inbox: (userId: number) => request<{ items: InboxItem[] }>('/api/me/inbox', { userId }).then((r) => r.items),
   auctions: (userId: number | null, f: Filters) =>
     request<{ auctions: Auction[] }>(auctionsPath(f), { userId }).then((r) => r.auctions),
-  /** Every call gets a fresh Idempotency-Key. */
-  placeBid: (userId: number, auctionId: number, amount: number) =>
-    request<BidResponse>(`/api/auctions/${auctionId}/bids`, {
-      method: 'POST',
-      userId,
-      body: { amount },
-      idempotencyKey: newIdempotencyKey(),
-    }),
+  /**
+   * Repeating a bid whose outcome is unknown (timeout, 5xx) reuses its
+   * Idempotency-Key, so the server replays the original result if it did go
+   * through. Once the server has accepted or rejected it, the next call is a new bid.
+   */
+  placeBid: async (userId: number, auctionId: number, amount: number) => {
+    const bid = `${userId}:${auctionId}:${amount}`
+    const idempotencyKey = unresolvedBidKeys.get(bid) ?? newIdempotencyKey()
+    unresolvedBidKeys.set(bid, idempotencyKey)
+    try {
+      const res = await request<BidResponse>(`/api/auctions/${auctionId}/bids`, {
+        method: 'POST',
+        userId,
+        body: { amount },
+        idempotencyKey,
+      })
+      unresolvedBidKeys.delete(bid)
+      return res
+    } catch (err) {
+      if (!isOutcomeUnknown(err)) unresolvedBidKeys.delete(bid)
+      throw err
+    }
+  },
 }

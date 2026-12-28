@@ -22,6 +22,8 @@ const (
 	CodeActiveNoBidder  = "d_active_no_bidder_price"
 	CodeSettledAuction  = "e_settled_auction"
 	CodeOrphanSpend     = "e_orphan_spend"
+	CodeOrphanFreeze    = "f_orphan_freeze"
+	CodeUnbackedFrozen  = "f_unbacked_frozen_gold"
 )
 
 // Violation describes one broken invariant.
@@ -44,6 +46,9 @@ func (v Violation) String() string { return fmt.Sprintf("[%s] %s", v.Code, v.Mes
 //	   for it, and that amount equals current_price
 //	e. every settled auction: item owner is the top bidder and exactly one
 //	   spend ledger entry equals the final price
+//	f. every freeze/unfreeze entry references a bid of the same user, and each
+//	   user's frozen gold equals the sum of the prices of the active auctions
+//	   they lead (so no frozen gold exists without a reason)
 func CheckInvariants(ctx context.Context, pool *pgxpool.Pool) ([]Violation, error) {
 	var out []Violation
 	err := pgx.BeginTxFunc(ctx, pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
@@ -131,6 +136,24 @@ func check(ctx context.Context, q *db.Queries) ([]Violation, error) {
 	}
 	for _, r := range orphans {
 		add(CodeOrphanSpend, "spend ledger entry %d (user %d) references auction %d which is not settled", r.LedgerID, r.UserID, r.AuctionID)
+	}
+
+	orphanFreezes, err := q.InvOrphanFreezes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range orphanFreezes {
+		add(CodeOrphanFreeze, "%s ledger entry %d (user %d, delta_frozen=%d) references %s %d, which is not a bid of that user",
+			r.EntryType, r.LedgerID, r.UserID, r.DeltaFrozen, r.RefType, r.RefID)
+	}
+
+	unbacked, err := q.InvUnbackedFrozen(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range unbacked {
+		add(CodeUnbackedFrozen, "user %d: ledger has %d frozen but the active auctions they lead add up to %d",
+			r.UserID, r.LedgerFrozen, r.LeadingTotal)
 	}
 	return out, nil
 }

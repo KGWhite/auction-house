@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api, ApiError } from '../api'
 import { formatGold, parseAmount } from '../format'
-import { TIME_BAND_LABELS, TIME_BAND_STYLES, bracketLabel, errorMessage, itemTypeLabel } from '../labels'
+import { TIME_BAND_LABELS, TIME_BAND_STYLES, bidAcceptedMessage, bidErrorMessage, bracketLabel, itemTypeLabel } from '../labels'
 import type { Auction, Me } from '../types'
 
 interface TableProps {
@@ -118,7 +118,7 @@ function BidCell({ auction: a, me, userId }: { auction: Auction; me: Me | undefi
     mutationFn: (amount: number) => api.placeBid(userId!, a.id, amount),
     onSuccess: async (res) => {
       setDirty(false)
-      show({ kind: 'ok', text: `出價成功：${formatGold(res.amount)}` })
+      show({ kind: 'ok', text: bidAcceptedMessage(res) })
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['auctions'] }),
         queryClient.invalidateQueries({ queryKey: ['me'] }),
@@ -130,7 +130,7 @@ function BidCell({ auction: a, me, userId }: { auction: Auction; me: Me | undefi
         setValue(String(err.minNextBid))
         setDirty(false)
       }
-      show({ kind: 'error', text: errorMessage(err) })
+      show({ kind: 'error', text: bidErrorMessage(err) })
       // The price may have moved (or the auction ended): refresh the list as well.
       await queryClient.invalidateQueries({ queryKey: ['auctions'] })
     },

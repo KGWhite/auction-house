@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"auctionhouse/internal/db"
+	"auctionhouse/internal/invariants"
 	"auctionhouse/internal/testutil"
 	"auctionhouse/internal/wallet"
 )
@@ -32,6 +33,21 @@ func getBalance(t *testing.T, pool *pgxpool.Pool, uid int64) balance {
 		t.Fatal(err)
 	}
 	return b
+}
+
+// requireWalletInvariants checks everything except invariant (f): these tests
+// exercise the wallet on its own and freeze gold for bid ids that do not exist.
+func requireWalletInvariants(t *testing.T, pool *pgxpool.Pool) {
+	t.Helper()
+	vs, err := invariants.CheckInvariants(context.Background(), pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range vs {
+		if v.Code != invariants.CodeOrphanFreeze && v.Code != invariants.CodeUnbackedFrozen {
+			t.Errorf("invariant violated: %s", v)
+		}
+	}
 }
 
 type entry struct {
@@ -138,7 +154,7 @@ func TestFreezeInsufficientGold(t *testing.T) {
 	if err := db.InTx(ctx, pool, func(q *db.Queries) error { return wallet.Freeze(ctx, q, uid, 100, 1) }); err != nil {
 		t.Fatal(err)
 	}
-	testutil.RequireInvariants(t, pool)
+	requireWalletInvariants(t, pool)
 }
 
 func TestUnfreezeAndSpendNeedFrozenGold(t *testing.T) {
@@ -171,7 +187,7 @@ func TestDuplicateOperationsRejected(t *testing.T) {
 	if b := getBalance(t, pool, uid); b != (balance{900, 100}) {
 		t.Fatalf("balance %+v, want {900 100}", b)
 	}
-	testutil.RequireInvariants(t, pool)
+	requireWalletInvariants(t, pool)
 }
 
 func TestGrantUnknownUser(t *testing.T) {
@@ -286,5 +302,5 @@ func TestConcurrentFreezesNeverOverdraw(t *testing.T) {
 	if b := getBalance(t, pool, uid); b != (balance{0, 100}) {
 		t.Fatalf("balance %+v, want {0 100}", b)
 	}
-	testutil.RequireInvariants(t, pool)
+	requireWalletInvariants(t, pool)
 }

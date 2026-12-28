@@ -175,6 +175,8 @@ func (s *Server) writeAuctionError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusUnauthorized, "unauthorized", "unknown player")
 	case errors.Is(err, auction.ErrMissingIdempotencyKey):
 		writeError(w, http.StatusBadRequest, "missing_idempotency_key", "the Idempotency-Key header is required")
+	case errors.Is(err, auction.ErrIdempotencyKeyReused):
+		writeError(w, http.StatusUnprocessableEntity, "idempotency_key_reused", "this Idempotency-Key was already used for a different bid")
 	default:
 		s.internalError(w, err)
 	}

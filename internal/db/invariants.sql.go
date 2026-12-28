@@ -252,6 +252,52 @@ func (q *Queries) InvNegativeBalances(ctx context.Context) ([]InvNegativeBalance
 	return items, nil
 }
 
+const invOrphanFreezes = `-- name: InvOrphanFreezes :many
+SELECT l.id AS ledger_id, l.user_id, l.entry_type, l.delta_frozen, l.ref_type, l.ref_id
+FROM gold_ledger l
+LEFT JOIN bids b ON l.ref_type = 'bid' AND b.id = l.ref_id AND b.user_id = l.user_id
+WHERE l.entry_type IN ('freeze', 'unfreeze')
+  AND b.id IS NULL
+ORDER BY l.id
+`
+
+type InvOrphanFreezesRow struct {
+	LedgerID    int64
+	UserID      int64
+	EntryType   string
+	DeltaFrozen int64
+	RefType     string
+	RefID       int64
+}
+
+// Invariant (f), part 1: every freeze/unfreeze entry references a bid of the same user.
+func (q *Queries) InvOrphanFreezes(ctx context.Context) ([]InvOrphanFreezesRow, error) {
+	rows, err := q.db.Query(ctx, invOrphanFreezes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []InvOrphanFreezesRow
+	for rows.Next() {
+		var i InvOrphanFreezesRow
+		if err := rows.Scan(
+			&i.LedgerID,
+			&i.UserID,
+			&i.EntryType,
+			&i.DeltaFrozen,
+			&i.RefType,
+			&i.RefID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const invOrphanSpends = `-- name: InvOrphanSpends :many
 SELECT l.id AS ledger_id, l.user_id, l.ref_id AS auction_id
 FROM gold_ledger l
@@ -339,6 +385,56 @@ func (q *Queries) InvSettledViolations(ctx context.Context) ([]InvSettledViolati
 			&i.SpendCount,
 			&i.SpendTotal,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const invUnbackedFrozen = `-- name: InvUnbackedFrozen :many
+SELECT u.id AS user_id,
+       COALESCE(l.frozen, 0)::bigint AS ledger_frozen,
+       COALESCE(t.backed, 0)::bigint AS leading_total
+FROM users u
+LEFT JOIN (
+    SELECT user_id, SUM(delta_frozen) AS frozen
+    FROM gold_ledger
+    GROUP BY user_id
+) l ON l.user_id = u.id
+LEFT JOIN (
+    SELECT top_bidder_id, SUM(current_price) AS backed
+    FROM auctions
+    WHERE status = 'active' AND top_bidder_id IS NOT NULL
+    GROUP BY top_bidder_id
+) t ON t.top_bidder_id = u.id
+WHERE COALESCE(l.frozen, 0) <> COALESCE(t.backed, 0)
+ORDER BY u.id
+`
+
+type InvUnbackedFrozenRow struct {
+	UserID       int64
+	LedgerFrozen int64
+	LeadingTotal int64
+}
+
+// Invariant (f), part 2: a user's frozen gold is exactly the sum of the current
+// prices of the active auctions they lead. Whatever the other checks do not
+// look at (closed auctions, unexpected entry types) still shows up in this total.
+// The ledger sum is used because invariant (a) already ties it to the balance.
+func (q *Queries) InvUnbackedFrozen(ctx context.Context) ([]InvUnbackedFrozenRow, error) {
+	rows, err := q.db.Query(ctx, invUnbackedFrozen)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []InvUnbackedFrozenRow
+	for rows.Next() {
+		var i InvUnbackedFrozenRow
+		if err := rows.Scan(&i.UserID, &i.LedgerFrozen, &i.LeadingTotal); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

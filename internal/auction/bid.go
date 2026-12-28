@@ -60,8 +60,8 @@ func (s *Service) PlaceBid(ctx context.Context, userID, auctionID, amount int64,
 }
 
 func (s *Service) placeBid(ctx context.Context, q *db.Queries, userID, auctionID, amount int64, key string) (BidResult, error) {
-	// 1. Idempotency: a repeated (user, key) returns the original result.
-	if r, found, err := s.replay(ctx, q, userID, key); err != nil || found {
+	// 1. Idempotency: a repeated request returns the original result.
+	if r, found, err := s.replay(ctx, q, userID, auctionID, amount, key); err != nil || found {
 		return r, err
 	}
 
@@ -78,7 +78,7 @@ func (s *Service) placeBid(ctx context.Context, q *db.Queries, userID, auctionID
 	// Concurrent retries of the same request queue up on the auction lock; the
 	// winner has committed by now, so look again before validating (otherwise
 	// the retry would be rejected as "already top bidder" instead of replayed).
-	if r, found, err := s.replay(ctx, q, userID, key); err != nil || found {
+	if r, found, err := s.replay(ctx, q, userID, auctionID, amount, key); err != nil || found {
 		return r, err
 	}
 
@@ -147,8 +147,8 @@ func (s *Service) placeBid(ctx context.Context, q *db.Queries, userID, auctionID
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		// Lost a race on (user_id, idempotency_key) that the checks above could
-		// not see (the same key used on another auction): replay the original.
-		r, found, rerr := s.replay(ctx, q, userID, key)
+		// not see (the same key used on another auction): replay or reject.
+		r, found, rerr := s.replay(ctx, q, userID, auctionID, amount, key)
 		if rerr != nil {
 			return BidResult{}, rerr
 		}
@@ -189,14 +189,18 @@ func (s *Service) placeBid(ctx context.Context, q *db.Queries, userID, auctionID
 }
 
 // replay returns the stored result of an earlier bid with the same
-// (user, idempotency key), if any.
-func (s *Service) replay(ctx context.Context, q *db.Queries, userID int64, key string) (BidResult, bool, error) {
+// (user, idempotency key), if any. A key identifies one bid, so reusing it for
+// another auction or amount fails with ErrIdempotencyKeyReused.
+func (s *Service) replay(ctx context.Context, q *db.Queries, userID, auctionID, amount int64, key string) (BidResult, bool, error) {
 	bid, err := q.GetBidByIdempotencyKey(ctx, db.GetBidByIdempotencyKeyParams{UserID: userID, IdempotencyKey: key})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return BidResult{}, false, nil
 	}
 	if err != nil {
 		return BidResult{}, false, fmt.Errorf("lookup idempotency key: %w", err)
+	}
+	if bid.AuctionID != auctionID || bid.Amount != amount {
+		return BidResult{}, false, ErrIdempotencyKeyReused
 	}
 	p, err := q.GetAuctionPricing(ctx, bid.AuctionID)
 	if err != nil {

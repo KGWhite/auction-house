@@ -57,7 +57,9 @@
     不會產生不一致。
 15. **冪等鍵重放**：先查一次；取得拍賣列鎖後再查一次（避免並發重送時第二個請求先被
     `ErrAlreadyTopBidder` 擋下而不是回傳原結果）；`INSERT ... ON CONFLICT DO NOTHING` 作為最後防線。
-    重放一律回傳原本的出價結果，不重新驗證；同一把鍵若被用在不同拍賣，仍回傳最初那筆結果。
+    同一筆出價（拍賣與金額都相同）的重放一律回傳原本的結果，不重新驗證；同一把鍵若被用在不同拍賣或不同金額，
+    回傳 `ErrIdempotencyKeyReused`（422 `idempotency_key_reused`），避免呼叫端把舊結果誤認為新出價成功。
+    被拒絕的出價不會留下紀錄，因此不佔用該把鍵。
 16. **結算批次的鎖**：規格的第一步查詢（`FOR UPDATE SKIP LOCKED`）只用來挑出待結算的 id，
     其鎖在該語句的交易結束時釋放；每場拍賣再於獨立交易中以 `FOR UPDATE SKIP LOCKED` 重新鎖定並再次確認
     `status = 'active' AND end_at <= now()`。若讓外層交易持鎖，內層交易會等待自己外層的鎖而卡死。
@@ -90,7 +92,7 @@
     `Idempotency-Key` 最長 200 字元。成功回 200（重放時 `replayed: true`），不使用 201。
 26. **拍賣列表與單場回應多一個 `has_bids`**（規格欄位清單已包含）。已結算／流標的拍賣不出現在列表，但仍可由 `GET /api/auctions/{id}` 取得。
 27. **錯誤碼**：`bid_too_low`、`already_top_bidder`、`auction_ended`、`insufficient_gold`、`level_bracket_mismatch`、
-    `auction_not_found`、`missing_idempotency_key`、`invalid_request`、`unauthorized`、`not_found`、`internal_error`。
+    `auction_not_found`、`missing_idempotency_key`、`idempotency_key_reused`、`invalid_request`、`unauthorized`、`not_found`、`internal_error`。
     HTTP 方法不符的請求也回 JSON 格式的 404（沒有 405）。
 28. **帳本分頁**：以 `before_id`（keyset）分頁，`limit` 預設 50、最大 200；回應含 `next_before_id`（沒有下一頁時為 null）。
 
@@ -102,6 +104,7 @@
     編輯後保持玩家輸入，直到出價成功或收到 `bid_too_low`（此時改為新的 `min_next_bid`）。
 31. **玩家只能對自己區間出價**：前端在區間不符時停用出價按鈕並說明原因；後端仍會以
     `level_bracket_mismatch`（422）擋下。輪詢使每 2 秒重新抓取拍賣列表、`/api/me` 與包裹。
+    出價結果不明（網路中斷、5xx）時，以相同玩家、拍賣、金額重送會沿用原本的冪等鍵；收到成功或 4xx 後才換新鍵。
 32. **等級區間選單固定為 0–5**（對應預設 `BRACKET_MIN=0`、`BRACKET_MAX=5`）。
 
 ## 測試與壓測

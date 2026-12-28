@@ -1,5 +1,6 @@
-import type { SortKey, TimeBand } from './types'
-import { ApiError } from './api'
+import type { BidResponse, SortKey, TimeBand } from './types'
+import { ApiError, isOutcomeUnknown } from './api'
+import { formatGold } from './format'
 
 export const ITEM_TYPE_LABELS: Record<string, string> = {
   weapon: '武器',
@@ -67,6 +68,7 @@ export function errorMessage(err: unknown): string {
     case 'unauthorized':
       return '請先選擇玩家'
     case 'missing_idempotency_key':
+    case 'idempotency_key_reused':
     case 'invalid_request':
       return '請求格式錯誤'
     case 'network_error':
@@ -74,4 +76,15 @@ export function errorMessage(err: unknown): string {
     default:
       return `發生錯誤（${err.code}）`
   }
+}
+
+/** Message for an accepted bid; a retried bid may have been outbid in the meantime. */
+export function bidAcceptedMessage(res: BidResponse): string {
+  const amount = formatGold(res.amount)
+  return res.current_price > res.amount ? `先前的出價 ${amount} 已成立，但已被超越` : `出價成功：${amount}`
+}
+
+/** Message for a failed bid; when the outcome is unknown, retrying the same amount is safe. */
+export function bidErrorMessage(err: unknown): string {
+  return isOutcomeUnknown(err) ? '無法確認出價是否成立，可用相同金額再試一次，不會重複出價' : errorMessage(err)
 }
