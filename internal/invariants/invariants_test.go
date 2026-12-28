@@ -282,6 +282,31 @@ func TestDetectsFrozenGoldLeftOnClosedAuction(t *testing.T) {
 	requireOnly(t, codes(t, pool), invariants.CodeUnbackedFrozen)
 }
 
+func TestDetectsSupplyMismatch(t *testing.T) {
+	pool := testutil.Pool(t)
+	ctx := context.Background()
+	grant := func(uid, claim int64) {
+		t.Helper()
+		if err := db.InTx(ctx, pool, func(q *db.Queries) error { return wallet.GrantSupply(ctx, q, uid, 100, claim) }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Gold granted without a claim, a claim that paid nothing, a misnumbered entry.
+	unclaimed := testutil.NewUser(t, pool, 1, 1000)
+	grant(unclaimed, 1)
+	unpaid := testutil.NewUser(t, pool, 1, 1000)
+	misnumbered := testutil.NewUser(t, pool, 1, 1000)
+	grant(misnumbered, 2)
+	if _, err := pool.Exec(ctx, `UPDATE users SET supply_count = 1 WHERE id IN ($1, $2)`, unpaid, misnumbered); err != nil {
+		t.Fatal(err)
+	}
+	got := codes(t, pool)
+	requireOnly(t, got, invariants.CodeSupplyMismatch)
+	if got[invariants.CodeSupplyMismatch] != 3 {
+		t.Fatalf("got %v, want 3 supply violations", got)
+	}
+}
+
 // CheckInvariants reads one REPEATABLE READ snapshot, so it must never report
 // a violation while correct bids are being committed concurrently.
 func TestSnapshotIsConsistentUnderConcurrentWrites(t *testing.T) {

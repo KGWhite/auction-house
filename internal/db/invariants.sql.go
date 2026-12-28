@@ -395,6 +395,50 @@ func (q *Queries) InvSettledViolations(ctx context.Context) ([]InvSettledViolati
 	return items, nil
 }
 
+const invSupplyMismatches = `-- name: InvSupplyMismatches :many
+SELECT u.id AS user_id,
+       u.supply_count,
+       COALESCE(l.cnt, 0)::bigint AS ledger_count
+FROM users u
+LEFT JOIN (
+    SELECT user_id, count(*) AS cnt, MIN(ref_id) AS first_ref, MAX(ref_id) AS last_ref
+    FROM gold_ledger
+    WHERE entry_type = 'grant' AND ref_type = 'supply'
+    GROUP BY user_id
+) l ON l.user_id = u.id
+WHERE u.supply_count <> COALESCE(l.cnt, 0)
+   OR (l.cnt > 0 AND (l.first_ref <> 1 OR l.last_ref <> u.supply_count))
+ORDER BY u.id
+`
+
+type InvSupplyMismatchesRow struct {
+	UserID      int64
+	SupplyCount int64
+	LedgerCount int64
+}
+
+// Invariant (g): the supply ledger entries of a player are numbered 1..supply_count.
+// The entries are unique per number, so the count and the range settle it.
+func (q *Queries) InvSupplyMismatches(ctx context.Context) ([]InvSupplyMismatchesRow, error) {
+	rows, err := q.db.Query(ctx, invSupplyMismatches)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []InvSupplyMismatchesRow
+	for rows.Next() {
+		var i InvSupplyMismatchesRow
+		if err := rows.Scan(&i.UserID, &i.SupplyCount, &i.LedgerCount); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const invUnbackedFrozen = `-- name: InvUnbackedFrozen :many
 SELECT u.id AS user_id,
        COALESCE(l.frozen, 0)::bigint AS ledger_frozen,

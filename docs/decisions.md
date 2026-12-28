@@ -93,7 +93,7 @@
 26. **拍賣列表與單場回應多一個 `has_bids`**（規格欄位清單已包含）。已結算／流標的拍賣不出現在列表，但仍可由 `GET /api/auctions/{id}` 取得。
 27. **錯誤碼**：`bid_too_low`、`already_top_bidder`、`auction_ended`、`insufficient_gold`、`level_bracket_mismatch`、
     `auction_not_found`、`missing_idempotency_key`、`idempotency_key_reused`、`invalid_request`、`unauthorized`、`invalid_credentials`、`too_many_attempts`、`name_taken`、
-    `invalid_name`、`invalid_password`、`server_busy`、`cross_origin`、`not_found`、`internal_error`。
+    `invalid_name`、`invalid_password`、`server_busy`、`supply_not_ready`、`cross_origin`、`not_found`、`internal_error`。
     HTTP 方法不符的請求也回 JSON 格式的 404（沒有 405）。
 28. **帳本分頁**：以 `before_id`（keyset）分頁，`limit` 預設 50、最大 200；回應含 `next_before_id`（沒有下一頁時為 null）。
 
@@ -140,9 +140,24 @@
 43. **新玩家為 1 級、10000 金幣**（`STARTING_LEVEL`、`STARTING_GOLD`）：金幣與種子玩家相同，並寫入帳本。
     目前沒有升級機制，所以新玩家都在 0–9 級區間。
 
+## 金幣來源
+
+44. **定期補給，不做物品賣回**：得標金額歸系統，所以金幣只出不進。賣回價必須低於起標價，否則可以套利，
+    因此賣回只能退回一部分花費，花光金幣的玩家仍然沒有收入；定期補給才是真正的來源。
+    賣回可以之後再加，讓物品多一個用途。
+45. **數值**：每 4 小時一次，金額 `500 + 100 × 等級`（`SUPPLY_*`）。1 級每次 600，約為 0–9 級區間 6 件物品的起標價，
+    每天全領 3600。隨等級增加是因為高等區間的物品貴得多。
+46. **不累積**：不論離開多久都只領一份，下一次從領取的時間重新計算，所以離線帳號不會囤積金幣。
+47. **防止重複領取**：`users.supplied_at` 與 `supply_count` 以一個條件式 `UPDATE` 更新，併發請求等到列鎖後會重新判斷條件，
+    只有一個成功；帳本再以 `('supply', supply_count)` 的唯一鍵作為最後防線。重送只會得到 409，不需要冪等鍵。
+    只鎖玩家自己的列，不影響其他玩家出價，也不會和出價或結算死結。時間由資料庫時鐘判斷。
+48. **大量註冊刷金幣**：金幣和物品都不能在玩家之間轉移（得標金額歸系統），所以分身的金幣不會流到主帳號。
+    新帳號也要先等一個間隔才能領。剩下的風險是用分身的金幣哄抬價格，這要靠註冊的依 IP 限流處理。
+    **如果之後加入玩家之間的交易或由玩家上架拍賣，這個前提就不成立，必須重新評估。**
+
 ## 高併發
 
-44. **取得拍賣列鎖前先擋掉過低的出價**：先用一個不加鎖的查詢讀價格，已低於最低價就直接回 `bid_too_low`。
+49. **取得拍賣列鎖前先擋掉過低的出價**：先用一個不加鎖的查詢讀價格，已低於最低價就直接回 `bid_too_low`。
     價格只升不降，所以低於舊的最低價，必定也低於目前的最低價，讀到舊資料不會錯擋有效出價；其餘情況仍由鎖內的檢查決定。
     價格與「這把冪等鍵是否已有出價」必須在同一個查詢（同一個快照）內讀取，否則重試可能看到新價格、卻沒看到自己已成立的出價，
     而被誤判為過低。已結標、已是最高者、區間不符、重用鍵的情況也交給鎖內檢查，錯誤碼的優先順序因此不變。

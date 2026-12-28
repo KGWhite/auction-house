@@ -142,3 +142,20 @@ LEFT JOIN (
 ) t ON t.top_bidder_id = u.id
 WHERE COALESCE(l.frozen, 0) <> COALESCE(t.backed, 0)
 ORDER BY u.id;
+
+-- Invariant (g): the supply ledger entries of a player are numbered 1..supply_count.
+-- The entries are unique per number, so the count and the range settle it.
+-- name: InvSupplyMismatches :many
+SELECT u.id AS user_id,
+       u.supply_count,
+       COALESCE(l.cnt, 0)::bigint AS ledger_count
+FROM users u
+LEFT JOIN (
+    SELECT user_id, count(*) AS cnt, MIN(ref_id) AS first_ref, MAX(ref_id) AS last_ref
+    FROM gold_ledger
+    WHERE entry_type = 'grant' AND ref_type = 'supply'
+    GROUP BY user_id
+) l ON l.user_id = u.id
+WHERE u.supply_count <> COALESCE(l.cnt, 0)
+   OR (l.cnt > 0 AND (l.first_ref <> 1 OR l.last_ref <> u.supply_count))
+ORDER BY u.id;
