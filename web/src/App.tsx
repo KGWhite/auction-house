@@ -5,9 +5,11 @@ import { AuctionTable } from './components/AuctionTable'
 import { AuthPanel } from './components/AuthPanel'
 import { FilterBar } from './components/FilterBar'
 import { InboxPanel } from './components/InboxPanel'
+import { Notices } from './components/Notices'
 import { StatusBar } from './components/StatusBar'
 import { secondsAgo } from './format'
 import { useLiveUpdates, withLatest } from './live'
+import { useNotices } from './notices'
 import type { Filters, Session, User, Viewer } from './types'
 
 // Only while the event stream is down.
@@ -55,7 +57,7 @@ export default function App() {
   }
   const logout = useMutation({ mutationFn: api.logout, onSuccess: () => setPlayer(null) })
 
-  const live = useLiveUpdates(sessionQuery.isSuccess, viewer, viewerName)
+  const live = useLiveUpdates(sessionQuery.isSuccess, viewer, viewerName, (changes) => onChanges(changes))
   const refetchInterval = live ? false : POLL_MS
 
   const meQuery = useQuery({
@@ -79,6 +81,10 @@ export default function App() {
     enabled: viewer !== null,
     refetchInterval,
   })
+
+  // Placeholder rows may still be another player's.
+  const ownRows = auctionsQuery.isPlaceholderData ? undefined : auctionsQuery.data
+  const { notices, onChanges, dismiss } = useNotices(viewer?.id, viewerName, ownRows, inboxQuery.data)
 
   // The session ended (expired, or logged out in another tab): ask who we are,
   // which brings back the login form.
@@ -123,6 +129,7 @@ export default function App() {
         <AuctionTable auctions={auctionsQuery.data ?? []} me={meQuery.data} viewer={viewer} />
         {viewer && <InboxPanel items={inboxQuery.data ?? []} />}
       </main>
+      <Notices notices={notices} onDismiss={dismiss} />
     </div>
   )
 }
