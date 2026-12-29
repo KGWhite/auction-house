@@ -90,6 +90,8 @@ export const api = {
   register: (name: string, password: string) =>
     request<{ player: User }>('/api/register', { method: 'POST', body: { name, password } }),
   logout: () => request<null>('/api/logout', { method: 'POST' }),
+  changePassword: (current: string, next: string) =>
+    request<null>('/api/me/password', { method: 'POST', body: { current_password: current, new_password: next } }),
   users: () => request<{ users: User[] }>('/api/users').then((r) => r.users),
   me: (viewer: Viewer) => request<Me>('/api/me', { viewer }),
   claimSupply: (viewer: Viewer) => request<{ amount: number }>('/api/me/supply', { method: 'POST', viewer }),

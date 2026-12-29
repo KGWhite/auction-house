@@ -88,7 +88,7 @@ func (q *Queries) GetUser(ctx context.Context, id int64) (User, error) {
 }
 
 const getUserByName = `-- name: GetUserByName :one
-SELECT id, name, level, gold_available, gold_frozen, supply_count, supplied_at FROM users WHERE name = $1
+SELECT id, name, level, gold_available, gold_frozen, supply_count, supplied_at FROM users WHERE lower(name) = lower($1::text)
 `
 
 func (q *Queries) GetUserByName(ctx context.Context, name string) (User, error) {

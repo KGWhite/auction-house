@@ -3,6 +3,7 @@ package config
 
 import (
 	"fmt"
+	"net/netip"
 	"os"
 	"strconv"
 	"strings"
@@ -43,6 +44,16 @@ type Config struct {
 	SupplyInterval     time.Duration
 	SupplyGoldBase     int64
 	SupplyGoldPerLevel int64
+
+	// TrustedProxies are the networks of our own reverse proxies. Only requests
+	// that come from them may name the client's address in X-Real-IP.
+	TrustedProxies []netip.Prefix
+
+	// Limits per client address; 0 turns one off.
+	RateLimitAPI      int // requests per second (bursts of 4 seconds' worth)
+	RateLimitAuth     int // password checks and registration attempts per 5 minutes
+	RateLimitRegister int // new players per hour
+	LivePerIP         int // open event streams
 }
 
 // Default returns the defaults. AppEnv is "prod" so that forgetting to set
@@ -72,6 +83,10 @@ func Default() Config {
 		SupplyInterval:      4 * time.Hour,
 		SupplyGoldBase:      500,
 		SupplyGoldPerLevel:  100,
+		RateLimitAPI:        50,
+		RateLimitAuth:       30,
+		RateLimitRegister:   5,
+		LivePerIP:           100,
 	}
 }
 
@@ -142,6 +157,18 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 	dur("SUPPLY_INTERVAL", &c.SupplyInterval)
 	i64("SUPPLY_GOLD_BASE", &c.SupplyGoldBase)
 	i64("SUPPLY_GOLD_PER_LEVEL", &c.SupplyGoldPerLevel)
+	for _, v := range strings.FieldsFunc(getenv("TRUSTED_PROXIES"), func(r rune) bool { return r == ',' || r == ' ' }) {
+		p, err := netip.ParsePrefix(v)
+		if err != nil {
+			errs = append(errs, fmt.Sprintf("TRUSTED_PROXIES: %v", err))
+			continue
+		}
+		c.TrustedProxies = append(c.TrustedProxies, p)
+	}
+	integer("RATE_LIMIT_API", &c.RateLimitAPI)
+	integer("RATE_LIMIT_AUTH", &c.RateLimitAuth)
+	integer("RATE_LIMIT_REGISTER", &c.RateLimitRegister)
+	integer("LIVE_PER_IP", &c.LivePerIP)
 
 	if len(errs) > 0 {
 		return c, fmt.Errorf("invalid configuration: %s", strings.Join(errs, "; "))
@@ -169,6 +196,8 @@ func (c Config) Validate() error {
 		return fmt.Errorf("invalid configuration: need SESSION_TTL>=1m, STARTING_LEVEL>=0 and STARTING_GOLD>=0")
 	case c.SupplyInterval < time.Second || c.SupplyGoldBase < 1 || c.SupplyGoldPerLevel < 0:
 		return fmt.Errorf("invalid configuration: need SUPPLY_INTERVAL>=1s, SUPPLY_GOLD_BASE>=1 and SUPPLY_GOLD_PER_LEVEL>=0")
+	case c.RateLimitAPI < 0 || c.RateLimitAuth < 0 || c.RateLimitRegister < 0 || c.LivePerIP < 0:
+		return fmt.Errorf("invalid configuration: RATE_LIMIT_* and LIVE_PER_IP must not be negative")
 	}
 	return nil
 }

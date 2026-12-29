@@ -16,7 +16,7 @@ RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY . .
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     go build -trimpath -ldflags="-s -w" -o /out/ \
-      ./cmd/server ./cmd/worker ./cmd/reconcile ./cmd/seed ./cmd/k6prep ./cmd/demo-race
+      ./cmd/server ./cmd/worker ./cmd/reconcile ./cmd/seed ./cmd/k6prep ./cmd/demo-race ./cmd/resetpw
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     GOBIN=/out go install github.com/pressly/goose/v3/cmd/goose@v3.30.2
 
@@ -38,10 +38,10 @@ USER app
 ENTRYPOINT ["worker"]
 
 # ---------------------------------------------------------------- tools
-# One-shot commands: migrate, seed, reconcile, demo-race, k6prep, goose.
+# One-shot commands: migrate, seed, reconcile, resetpw, demo-race, k6prep, goose.
 FROM alpine:${ALPINE_VERSION} AS tools
 RUN adduser -D -u 10001 app
-COPY --from=gobuild /out/reconcile /out/seed /out/k6prep /out/demo-race /out/goose /usr/local/bin/
+COPY --from=gobuild /out/reconcile /out/seed /out/k6prep /out/demo-race /out/resetpw /out/goose /usr/local/bin/
 COPY migrations /migrations
 COPY docker/migrate.sh /usr/local/bin/migrate
 RUN chmod +x /usr/local/bin/migrate

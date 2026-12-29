@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -44,6 +45,7 @@ var (
 	ErrNameTaken          = errors.New("auth: player name already taken")
 	ErrInvalidCredentials = errors.New("auth: wrong name or password")
 	ErrTooManyAttempts    = errors.New("auth: too many login attempts for this name")
+	ErrNoSuchPlayer       = errors.New("auth: no player with this name")
 	ErrBusy               = errors.New("auth: too many logins in progress")
 )
 
@@ -54,7 +56,9 @@ type Service struct {
 	startingLevel int
 	startingGold  int64
 
-	throttle *loginThrottle
+	// throttle counts per player name, changeThrottle per player id.
+	throttle       *loginThrottle
+	changeThrottle *loginThrottle
 	// hashSlots bounds concurrent password hashing, which is deliberately
 	// expensive, so a burst of logins cannot take every CPU away from bidding.
 	hashSlots chan struct{}
@@ -63,12 +67,13 @@ type Service struct {
 // NewService creates a Service.
 func NewService(pool *pgxpool.Pool, cfg config.Config) *Service {
 	return &Service{
-		pool:          pool,
-		sessionTTL:    cfg.SessionTTL,
-		startingLevel: cfg.StartingLevel,
-		startingGold:  cfg.StartingGold,
-		throttle:      newLoginThrottle(),
-		hashSlots:     make(chan struct{}, max(1, runtime.GOMAXPROCS(0)/2)),
+		pool:           pool,
+		sessionTTL:     cfg.SessionTTL,
+		startingLevel:  cfg.StartingLevel,
+		startingGold:   cfg.StartingGold,
+		throttle:       newLoginThrottle(),
+		changeThrottle: newLoginThrottle(),
+		hashSlots:      make(chan struct{}, max(1, runtime.GOMAXPROCS(0)/2)),
 	}
 }
 
@@ -79,7 +84,7 @@ func (s *Service) Register(ctx context.Context, name, password string) (db.User,
 	if !ok {
 		return db.User{}, "", ErrInvalidName
 	}
-	if utf8.RuneCountInString(password) < minPasswordRunes || len(password) > maxPasswordBytes {
+	if !validPassword(password) {
 		return db.User{}, "", ErrInvalidPassword
 	}
 	// Hash before the transaction so that no connection is held meanwhile.
@@ -155,11 +160,122 @@ func (s *Service) Login(ctx context.Context, name, password string) (db.User, st
 	if err != nil {
 		return db.User{}, "", fmt.Errorf("load user: %w", err)
 	}
-	token, err := CreateSession(ctx, q, user.ID, s.sessionTTL)
+	// The password may have been changed since it was read above. Such a login
+	// must not leave a session behind that the change has not ended.
+	token, h := newToken()
+	n, err := q.CreateSessionForPassword(ctx, db.CreateSessionForPasswordParams{
+		TokenHash: h[:], TtlMs: s.sessionTTL.Milliseconds(), UserID: user.ID, PasswordHash: cred.PasswordHash,
+	})
 	if err != nil {
-		return db.User{}, "", err
+		return db.User{}, "", fmt.Errorf("create session: %w", err)
+	}
+	if n == 0 {
+		return db.User{}, "", ErrInvalidCredentials
 	}
 	return user, token, nil
+}
+
+// ChangePassword replaces the password of a logged in player who knows the
+// current one. All sessions end, so that whoever holds a stolen password or
+// cookie is out, and the caller gets a new one. ended has the keys of the ended
+// sessions.
+func (s *Service) ChangePassword(ctx context.Context, userID int64, current, password string) (token string, ended []string, err error) {
+	if !validPassword(password) {
+		return "", nil, ErrInvalidPassword
+	}
+	if len(current) > maxPasswordBytes {
+		return "", nil, ErrInvalidCredentials
+	}
+	key := strconv.FormatInt(userID, 10)
+	if !s.changeThrottle.take(key) {
+		return "", nil, ErrTooManyAttempts
+	}
+	old, err := db.New(s.pool).GetPasswordHash(ctx, userID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil, ErrInvalidCredentials
+	}
+	if err != nil {
+		return "", nil, fmt.Errorf("load credentials: %w", err)
+	}
+	var match bool
+	var verifyErr error
+	var hash string
+	if err := s.withHashSlot(ctx, func() {
+		if match, verifyErr = verifyPassword(current, old); match {
+			hash = HashPassword(password)
+		}
+	}); err != nil {
+		return "", nil, err
+	}
+	if verifyErr != nil {
+		return "", nil, fmt.Errorf("user %d: %w", userID, verifyErr)
+	}
+	if !match {
+		return "", nil, ErrInvalidCredentials
+	}
+	s.changeThrottle.succeeded(key)
+
+	err = db.InTx(ctx, s.pool, func(q *db.Queries) error {
+		n, err := q.ReplacePasswordHash(ctx, db.ReplacePasswordHashParams{UserID: userID, OldHash: old, NewHash: hash})
+		if err != nil {
+			return fmt.Errorf("replace password: %w", err)
+		}
+		if n == 0 { // changed by someone else in the meantime
+			return ErrInvalidCredentials
+		}
+		if ended, err = endAllSessions(ctx, q, userID); err != nil {
+			return err
+		}
+		token, err = CreateSession(ctx, q, userID, s.sessionTTL)
+		return err
+	})
+	if err != nil {
+		return "", nil, err
+	}
+	return token, ended, nil
+}
+
+// ResetPassword gives the named player a new random password and ends all their
+// sessions. It is for operators: it does not ask for the current password.
+func ResetPassword(ctx context.Context, pool *pgxpool.Pool, name string) (user db.User, password string, ended []string, err error) {
+	clean, ok := cleanName(name)
+	if !ok {
+		return db.User{}, "", nil, ErrInvalidName
+	}
+	password = rand.Text() // 128 bits or more
+	hash := HashPassword(password)
+	err = db.InTx(ctx, pool, func(q *db.Queries) error {
+		if user, err = q.GetUserByName(ctx, clean); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrNoSuchPlayer
+			}
+			return fmt.Errorf("load user: %w", err)
+		}
+		if err := q.SetPasswordHash(ctx, db.SetPasswordHashParams{UserID: user.ID, PasswordHash: hash}); err != nil {
+			return fmt.Errorf("set password: %w", err)
+		}
+		ended, err = endAllSessions(ctx, q, user.ID)
+		return err
+	})
+	if err != nil {
+		return db.User{}, "", nil, err
+	}
+	return user, password, ended, nil
+}
+
+// endAllSessions must run after the password has been replaced in the same
+// transaction: a login still in progress then either has its session ended here
+// or notices the new password.
+func endAllSessions(ctx context.Context, q *db.Queries, userID int64) ([]string, error) {
+	hashes, err := q.DeleteUserSessions(ctx, userID)
+	if err != nil {
+		return nil, fmt.Errorf("delete sessions: %w", err)
+	}
+	keys := make([]string, len(hashes))
+	for i, h := range hashes {
+		keys[i] = hex.EncodeToString(h)
+	}
+	return keys, nil
 }
 
 // Logout ends the session of token; an unknown token is not an error.
@@ -190,14 +306,18 @@ func (s *Service) Authenticate(ctx context.Context, token string) (int64, error)
 // CreateSession stores a new session and returns its token. The token itself
 // is not recoverable from the database.
 func CreateSession(ctx context.Context, q *db.Queries, userID int64, ttl time.Duration) (string, error) {
-	var b [32]byte
-	_, _ = rand.Read(b[:]) // never fails
-	token := base64.RawURLEncoding.EncodeToString(b[:])
-	h := hashToken(token)
+	token, h := newToken()
 	if err := q.CreateSession(ctx, db.CreateSessionParams{TokenHash: h[:], UserID: userID, TtlMs: ttl.Milliseconds()}); err != nil {
 		return "", fmt.Errorf("create session: %w", err)
 	}
 	return token, nil
+}
+
+func newToken() (token string, hash [sha256.Size]byte) {
+	var b [32]byte
+	_, _ = rand.Read(b[:]) // never fails
+	token = base64.RawURLEncoding.EncodeToString(b[:])
+	return token, hashToken(token)
 }
 
 // SessionKey identifies the session of token without giving access to it.
@@ -230,6 +350,10 @@ func (s *Service) EndedSessions(ctx context.Context, keys []string) ([]string, e
 
 // hashToken needs no salt or slow hash: tokens are 256 random bits.
 func hashToken(token string) [sha256.Size]byte { return sha256.Sum256([]byte(token)) }
+
+func validPassword(password string) bool {
+	return utf8.RuneCountInString(password) >= minPasswordRunes && len(password) <= maxPasswordBytes
+}
 
 func (s *Service) withHashSlot(ctx context.Context, fn func()) error {
 	timeout := time.NewTimer(hashWait)

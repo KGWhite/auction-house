@@ -36,6 +36,7 @@ describe('error messages', () => {
   it('maps API error codes to Chinese messages', () => {
     expect(errorMessage(new ApiError(409, 'bid_too_low', 'x', 1103))).toContain('1,103')
     expect(errorMessage(new ApiError(409, 'already_top_bidder', 'x'))).toBe('你已經是最高出價者')
+    expect(errorMessage(new ApiError(429, 'too_many_registrations', 'x'))).toContain('太多帳號')
     expect(errorMessage(new ApiError(410, 'auction_ended', 'x'))).toBe('拍賣已結束')
     expect(errorMessage(new ApiError(422, 'insufficient_gold', 'x'))).toBe('可用金幣不足')
     expect(errorMessage(new ApiError(422, 'level_bracket_mismatch', 'x'))).toContain('等級區間')

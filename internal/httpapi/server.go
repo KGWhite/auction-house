@@ -33,6 +33,7 @@ type Server struct {
 	queries *db.Queries
 	pub     *notify.Publisher
 	live    *liveHub
+	limits  limits
 	logger  *log.Logger
 }
 
@@ -45,7 +46,7 @@ func New(cfg config.Config, pool *pgxpool.Pool, svc *auction.Service, pub *notif
 	if logger == nil {
 		logger = log.Default()
 	}
-	s := &Server{cfg: cfg, pool: pool, auction: svc, auth: auth.NewService(pool, cfg), queries: db.New(pool), pub: pub, live: newLiveHub(), logger: logger}
+	s := &Server{cfg: cfg, pool: pool, auction: svc, auth: auth.NewService(pool, cfg), queries: db.New(pool), pub: pub, live: newLiveHub(cfg.LivePerIP), limits: newLimits(cfg), logger: logger}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/auctions", s.listAuctions)
@@ -57,6 +58,7 @@ func New(cfg config.Config, pool *pgxpool.Pool, svc *auction.Service, pub *notif
 	mux.HandleFunc("POST /api/login", s.login)
 	mux.HandleFunc("POST /api/logout", s.logout)
 	mux.HandleFunc("GET /api/me", s.getMe)
+	mux.HandleFunc("POST /api/me/password", s.changePassword)
 	mux.HandleFunc("POST /api/me/supply", s.claimSupply)
 	mux.HandleFunc("GET /api/me/inbox", s.getInbox)
 	mux.HandleFunc("GET /api/me/ledger", s.getLedger)
@@ -73,7 +75,7 @@ func New(cfg config.Config, pool *pgxpool.Pool, svc *auction.Service, pub *notif
 	csrf.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "cross_origin", "cross-origin request refused")
 	}))
-	s.handler = s.middleware(csrf.Handler(mux))
+	s.handler = s.middleware(s.limitRequests(csrf.Handler(mux)))
 	return s
 }
 

@@ -1,5 +1,7 @@
+import { useState } from 'react'
 import type { Me, User, Viewer } from '../types'
 import { formatGold } from '../format'
+import { PasswordDialog } from './PasswordDialog'
 import { SupplyButton } from './SupplyButton'
 
 interface Props {
@@ -15,6 +17,7 @@ interface Props {
 }
 
 export function StatusBar({ player, viewer, me, devMode, users, impersonatedId, loggingOut, onImpersonate, onLogout }: Props) {
+  const [changingPassword, setChangingPassword] = useState(false)
   return (
     <header className="border-b border-slate-200 bg-white shadow-sm">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-3 px-4 py-3">
@@ -46,6 +49,10 @@ export function StatusBar({ player, viewer, me, devMode, users, impersonatedId, 
             <span data-testid="player-name">
               <span className="font-semibold">{player.name}</span>（{player.level} 級）
             </span>
+            <button type="button" className="text-indigo-600 hover:underline" onClick={() => setChangingPassword(true)}>
+              更改密碼
+            </button>
+            {changingPassword && <PasswordDialog playerName={player.name} onClose={() => setChangingPassword(false)} />}
             <button
               type="button"
               className="text-indigo-600 hover:underline disabled:text-slate-400"

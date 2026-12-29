@@ -1,6 +1,8 @@
 package config
 
 import (
+	"net/netip"
+	"reflect"
 	"testing"
 	"time"
 )
@@ -14,7 +16,7 @@ func TestLoadDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c != Default() {
+	if !reflect.DeepEqual(c, Default()) {
 		t.Fatalf("expected defaults, got %+v", c)
 	}
 	if c.IsDev() {
@@ -33,12 +35,18 @@ func TestLoadOverrides(t *testing.T) {
 		"AUCTION_MIN_DURATION":  "1s",
 		"AUCTION_MAX_DURATION":  "2s",
 		"SETTLE_BATCH_SIZE":     "9",
+		"TRUSTED_PROXIES":       "10.0.0.0/8, fd00::/8",
+		"RATE_LIMIT_API":        "0",
 	}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !c.IsDev() || c.BidIncrementPercent != 7 || c.BandVeryShort != 10*time.Second ||
 		c.AuctionMaxDuration != 2*time.Second || c.SettleBatchSize != 9 {
+		t.Fatalf("unexpected config %+v", c)
+	}
+	proxies := []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("fd00::/8")}
+	if !reflect.DeepEqual(c.TrustedProxies, proxies) || c.RateLimitAPI != 0 {
 		t.Fatalf("unexpected config %+v", c)
 	}
 }
@@ -56,6 +64,8 @@ func TestLoadInvalid(t *testing.T) {
 		{"SUPPLY_INTERVAL": "0s"},
 		{"SUPPLY_GOLD_BASE": "0"},
 		{"SUPPLY_GOLD_PER_LEVEL": "-1"},
+		{"TRUSTED_PROXIES": "10.0.0.0/8,proxy"},
+		{"RATE_LIMIT_AUTH": "-1"},
 	}
 	for i, m := range cases {
 		if _, err := LoadFrom(env(m)); err == nil {

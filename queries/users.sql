@@ -42,7 +42,7 @@ WHERE id = sqlc.arg(user_id)
   AND gold_frozen >= sqlc.arg(amount)::bigint;
 
 -- name: GetUserByName :one
-SELECT * FROM users WHERE name = $1;
+SELECT * FROM users WHERE lower(name) = lower(sqlc.arg(name)::text);
 
 -- Players with their inbox size and the wait for the next supply, rounded up: 0
 -- only when it is ready.

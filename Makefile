@@ -4,7 +4,7 @@ GO    := $(DC) run --rm go
 TOOLS := $(DC) run --rm tools
 
 .PHONY: up down clean logs ps migrate migrate-down pg-upgrade sqlc seed server worker web web-dev web-test \
-        test test-race test-tc demo-race reconcile k6-smoke
+        test test-race test-tc demo-race reconcile reset-password k6-smoke
 
 up: ## build images and start PostgreSQL, migrations, server, worker and web (http://localhost:5173)
 	@$(DC) up -d --build --wait || { \
@@ -68,6 +68,10 @@ demo-race: ## run the intentionally unsafe bidding demo
 
 reconcile: ## verify ledger invariants against the database
 	$(TOOLS) reconcile
+
+reset-password: ## give a player a new random password: make reset-password NAME=player
+	@test -n "$(NAME)" || { echo "usage: make reset-password NAME=player"; exit 1; }
+	$(TOOLS) resetpw "$(NAME)"
 
 k6-smoke: ## 50 VUs bid on one auction for 30s against an isolated database, then reconcile
 	bash k6/run-smoke.sh

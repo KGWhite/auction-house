@@ -1,0 +1,15 @@
+# HTTPS in front of nginx. Caddy obtains and renews the certificate for
+# SITE_DOMAIN by itself and redirects HTTP to HTTPS. With SITE_DOMAIN=localhost
+# it uses its own local certificate authority instead.
+{$SITE_DOMAIN} {
+	header {
+		# 30 days; raise it once HTTPS has proven stable, since browsers remember it.
+		Strict-Transport-Security "max-age=2592000"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy same-origin
+	}
+	# Caddy replaces any X-Forwarded-For sent by the client, keeps Host, and
+	# passes server-sent events on at once.
+	reverse_proxy 127.0.0.1:{$WEB_PORT}
+}

@@ -37,6 +37,7 @@ echo "scratch database: $SMOKE_DB_NAME, auction $SMOKE_AUCTION_ID"
 docker rm -f "$SERVER" >/dev/null 2>&1 || true
 $DC run -d --no-deps --name "$SERVER" \
   -e DATABASE_URL="$SMOKE_DATABASE_URL" -e APP_ENV=prod \
+  -e RATE_LIMIT_API=0 \
   -e BID_INCREMENT_PERCENT="${SMOKE_INCREMENT_PERCENT:-0}" -e BID_INCREMENT_MIN="${SMOKE_INCREMENT_MIN:-10}" \
   server >/dev/null
 

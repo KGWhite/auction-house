@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 
 	"auctionhouse/internal/auction"
 	"auctionhouse/internal/auth"
@@ -56,12 +57,23 @@ func toUserJSON(u db.User) userJSON {
 }
 
 func (s *Server) register(w http.ResponseWriter, r *http.Request) {
+	if !s.takeAuthAttempt(w, r) {
+		return
+	}
 	req, ok := readCredentials(w, r)
 	if !ok {
 		return
 	}
+	// Taken in advance, so that parallel requests cannot slip past the limit, but
+	// a refused name or password does not count as a new player.
+	ip := s.clientIP(r)
+	if wait, ok := s.limits.register.Take(ip); !ok {
+		writeLimited(w, wait, "too_many_registrations", "too many new players from this address, try again later")
+		return
+	}
 	u, token, err := s.auth.Register(r.Context(), req.Name, req.Password)
 	if err != nil {
+		s.limits.register.Return(ip)
 		s.writeAuthError(w, err)
 		return
 	}
@@ -70,6 +82,9 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
+	if !s.takeAuthAttempt(w, r) {
+		return
+	}
 	req, ok := readCredentials(w, r)
 	if !ok {
 		return
@@ -81,6 +96,51 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	}
 	s.setSessionCookie(w, token, int(s.cfg.SessionTTL.Seconds()))
 	writeJSON(w, http.StatusOK, map[string]any{"player": toUserJSON(u)})
+}
+
+// changePassword looks only at the session cookie: the development header does
+// not let anyone change another player's password.
+func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
+	if !s.takeAuthAttempt(w, r) {
+		return
+	}
+	id, err := s.sessionUserID(r)
+	if err != nil {
+		s.internalError(w, err)
+		return
+	}
+	if id == 0 {
+		writeError(w, http.StatusUnauthorized, "unauthorized", "log in first")
+		return
+	}
+	var req struct {
+		Current string `json:"current_password"`
+		New     string `json:"new_password"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", `body must be {"current_password": <string>, "new_password": <string>}`)
+		return
+	}
+	token, ended, err := s.auth.ChangePassword(r.Context(), id, req.Current, req.New)
+	if errors.Is(err, auth.ErrInvalidCredentials) {
+		// Not 401: the session itself is fine.
+		writeError(w, http.StatusForbidden, "wrong_password", "the current password is wrong")
+		return
+	}
+	if err != nil {
+		s.writeAuthError(w, err)
+		return
+	}
+	// This browser's other tabs still stream on the replaced session. If they were
+	// told now, they might ask who they are before the browser has the new cookie,
+	// and show the login form. The periodic session check ends those streams.
+	if c, err := r.Cookie(s.sessionCookieName()); err == nil {
+		own := auth.SessionKey(c.Value)
+		ended = slices.DeleteFunc(ended, func(key string) bool { return key == own })
+	}
+	s.pub.Publish(notify.Change{Sessions: ended})
+	s.setSessionCookie(w, token, int(s.cfg.SessionTTL.Seconds()))
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {

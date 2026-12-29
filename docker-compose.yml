@@ -2,6 +2,7 @@
 #   make up         PostgreSQL + migrations + server + worker + web (http://localhost:5173)
 #   make seed       players, item templates, first auction round
 #   make test       Go tests in a toolchain container against the compose PostgreSQL
+# docker-compose.prod.yml adds HTTPS for a public server.
 # Tunables come from .env (see .env.example); every value has a default here.
 
 x-app-env: &app-env
@@ -27,6 +28,13 @@ x-app-env: &app-env
   SUPPLY_INTERVAL: ${SUPPLY_INTERVAL:-4h}
   SUPPLY_GOLD_BASE: ${SUPPLY_GOLD_BASE:-500}
   SUPPLY_GOLD_PER_LEVEL: ${SUPPLY_GOLD_PER_LEVEL:-100}
+  # nginx reaches the server from the compose network. The API port is published
+  # on the loopback interface only, so no outside client can pose as a proxy.
+  TRUSTED_PROXIES: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7
+  RATE_LIMIT_API: ${RATE_LIMIT_API:-50}
+  RATE_LIMIT_AUTH: ${RATE_LIMIT_AUTH:-30}
+  RATE_LIMIT_REGISTER: ${RATE_LIMIT_REGISTER:-5}
+  LIVE_PER_IP: ${LIVE_PER_IP:-100}
 
 services:
   postgres:
@@ -37,7 +45,7 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-auction}
     command: &postgres-command ["postgres", "-c", "max_connections=300"]
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       # Since 18 the image keeps its data in <major>/docker below this directory. It
       # refuses to start on a volume written by postgres:16: run `make pg-upgrade`.
@@ -75,7 +83,7 @@ services:
       <<: *app-env
       HTTP_ADDR: ":8080"
     ports:
-      - "${API_PORT:-8080}:8080"
+      - "127.0.0.1:${API_PORT:-8080}:8080"
     depends_on:
       migrate: { condition: service_completed_successfully }
     restart: unless-stopped

@@ -76,7 +76,13 @@ export function errorMessage(err: unknown): string {
     case 'invalid_password':
       return '密碼至少 8 個字，且不能過長'
     case 'too_many_attempts':
-      return '登入嘗試次數過多，請 5 分鐘後再試'
+      return '密碼嘗試次數過多，請 5 分鐘後再試'
+    case 'wrong_password':
+      return '目前的密碼不正確'
+    case 'rate_limited':
+      return '操作太頻繁，請稍後再試'
+    case 'too_many_registrations':
+      return '這個網路最近建立了太多帳號，請稍後再試'
     case 'server_busy':
       return '目前登入人數過多，請稍後再試'
     case 'supply_not_ready':

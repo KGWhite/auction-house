@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"net/netip"
 	"slices"
 	"sync"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"auctionhouse/internal/auction"
 	"auctionhouse/internal/auth"
 	"auctionhouse/internal/notify"
+	"auctionhouse/internal/ratelimit"
 )
 
 // GET /api/events is a stream of server-sent events:
@@ -41,6 +43,7 @@ const (
 
 type liveClient struct {
 	events  chan []byte // closed by the hub to end the stream
+	ip      netip.Addr  // ratelimit.Key of the client
 	session string      // auth.SessionKey, "" without a session
 	userID  int64       // 0 when not logged in
 }
@@ -53,9 +56,12 @@ type liveHub struct {
 	// checked, in case a notification was lost or a session expired.
 	checkPlayers time.Duration
 
+	perIP int // streams one address may have open; 0 means no limit
+
 	mu       sync.Mutex
 	closed   bool
 	clients  map[*liveClient]struct{}
+	byIP     map[netip.Addr]int
 	auctions map[int64]struct{} // changed since the last round
 	users    map[int64]struct{}
 	resync   bool // notifications may have been missed
@@ -63,11 +69,13 @@ type liveHub struct {
 	known map[int64]auction.State // active auctions as last sent; used by runLive only
 }
 
-func newLiveHub() *liveHub {
+func newLiveHub(perIP int) *liveHub {
 	return &liveHub{
 		wake:         make(chan struct{}, 1),
 		checkPlayers: 30 * time.Second,
+		perIP:        perIP,
 		clients:      map[*liveClient]struct{}{},
+		byIP:         map[netip.Addr]int{},
 		auctions:     map[int64]struct{}{},
 		users:        map[int64]struct{}{},
 		known:        map[int64]auction.State{},
@@ -82,13 +90,14 @@ func (h *liveHub) signal() {
 }
 
 // add registers a client, or returns nil when no more are accepted.
-func (h *liveHub) add(session string) *liveClient {
+func (h *liveHub) add(ip netip.Addr, session string) *liveClient {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.closed || len(h.clients) >= maxLiveClients {
+	if h.closed || len(h.clients) >= maxLiveClients || (h.perIP > 0 && h.byIP[ip] >= h.perIP) {
 		return nil
 	}
-	c := &liveClient{events: make(chan []byte, liveBuffer), session: session}
+	c := &liveClient{events: make(chan []byte, liveBuffer), ip: ip, session: session}
+	h.byIP[ip]++
 	h.clients[c] = struct{}{}
 	return c
 }
@@ -112,6 +121,9 @@ func (h *liveHub) remove(c *liveClient) {
 func (h *liveHub) drop(c *liveClient) {
 	if _, ok := h.clients[c]; ok {
 		delete(h.clients, c)
+		if h.byIP[c.ip]--; h.byIP[c.ip] == 0 {
+			delete(h.byIP, c.ip)
+		}
 		close(c.events)
 	}
 }
@@ -363,7 +375,7 @@ func (s *Server) streamEvents(w http.ResponseWriter, r *http.Request) {
 	}
 	// Register before checking the session: a logout after the check then finds
 	// this stream.
-	c := s.live.add(session)
+	c := s.live.add(ratelimit.Key(s.clientIP(r)), session)
 	if c == nil {
 		writeError(w, http.StatusServiceUnavailable, "server_busy", "too many live connections, try again")
 		return

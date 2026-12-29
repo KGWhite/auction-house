@@ -45,6 +45,36 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) er
 	return err
 }
 
+const createSessionForPassword = `-- name: CreateSessionForPassword :execrows
+INSERT INTO sessions (token_hash, user_id, expires_at)
+SELECT $1::bytea, c.user_id, now() + $2::bigint * interval '1 millisecond'
+FROM user_credentials c
+WHERE c.user_id = $3 AND c.password_hash = $4
+FOR SHARE OF c
+`
+
+type CreateSessionForPasswordParams struct {
+	TokenHash    []byte
+	TtlMs        int64
+	UserID       int64
+	PasswordHash string
+}
+
+// Creates the session only while the password is still the one that was checked.
+// The lock makes a concurrent password change wait, or this statement wait for it.
+func (q *Queries) CreateSessionForPassword(ctx context.Context, arg CreateSessionForPasswordParams) (int64, error) {
+	result, err := q.db.Exec(ctx, createSessionForPassword,
+		arg.TokenHash,
+		arg.TtlMs,
+		arg.UserID,
+		arg.PasswordHash,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteExpiredSessions = `-- name: DeleteExpiredSessions :execrows
 DELETE FROM sessions WHERE expires_at <= now()
 `
@@ -66,6 +96,30 @@ func (q *Queries) DeleteSession(ctx context.Context, tokenHash []byte) error {
 	return err
 }
 
+const deleteUserSessions = `-- name: DeleteUserSessions :many
+DELETE FROM sessions WHERE user_id = $1 RETURNING token_hash
+`
+
+func (q *Queries) DeleteUserSessions(ctx context.Context, userID int64) ([][]byte, error) {
+	rows, err := q.db.Query(ctx, deleteUserSessions, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items [][]byte
+	for rows.Next() {
+		var token_hash []byte
+		if err := rows.Scan(&token_hash); err != nil {
+			return nil, err
+		}
+		items = append(items, token_hash)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getCredentialsByName = `-- name: GetCredentialsByName :one
 SELECT u.id AS user_id, c.password_hash
 FROM users u
@@ -83,6 +137,17 @@ func (q *Queries) GetCredentialsByName(ctx context.Context, name string) (GetCre
 	var i GetCredentialsByNameRow
 	err := row.Scan(&i.UserID, &i.PasswordHash)
 	return i, err
+}
+
+const getPasswordHash = `-- name: GetPasswordHash :one
+SELECT password_hash FROM user_credentials WHERE user_id = $1
+`
+
+func (q *Queries) GetPasswordHash(ctx context.Context, userID int64) (string, error) {
+	row := q.db.QueryRow(ctx, getPasswordHash, userID)
+	var password_hash string
+	err := row.Scan(&password_hash)
+	return password_hash, err
 }
 
 const getSessionUser = `-- name: GetSessionUser :one
@@ -123,4 +188,41 @@ func (q *Queries) ListValidSessions(ctx context.Context, tokenHashes [][]byte) (
 		return nil, err
 	}
 	return items, nil
+}
+
+const replacePasswordHash = `-- name: ReplacePasswordHash :execrows
+UPDATE user_credentials
+SET password_hash = $1
+WHERE user_id = $2 AND password_hash = $3
+`
+
+type ReplacePasswordHashParams struct {
+	NewHash string
+	UserID  int64
+	OldHash string
+}
+
+// Affects 0 rows when the password is no longer the old one.
+func (q *Queries) ReplacePasswordHash(ctx context.Context, arg ReplacePasswordHashParams) (int64, error) {
+	result, err := q.db.Exec(ctx, replacePasswordHash, arg.NewHash, arg.UserID, arg.OldHash)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const setPasswordHash = `-- name: SetPasswordHash :exec
+INSERT INTO user_credentials (user_id, password_hash)
+VALUES ($1, $2)
+ON CONFLICT (user_id) DO UPDATE SET password_hash = excluded.password_hash
+`
+
+type SetPasswordHashParams struct {
+	UserID       int64
+	PasswordHash string
+}
+
+func (q *Queries) SetPasswordHash(ctx context.Context, arg SetPasswordHashParams) error {
+	_, err := q.db.Exec(ctx, setPasswordHash, arg.UserID, arg.PasswordHash)
+	return err
 }
