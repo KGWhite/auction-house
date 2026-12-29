@@ -77,6 +77,7 @@ SUPPLY_INTERVAL=1m
 - `deploy.sh install` 依 `.env.prod.example` 建立 `.env`，並以 `docker-compose.prod.yml` 多啟動一個 caddy，自動申請與更新 Let's Encrypt 憑證。
   也可以自己填好 `.env` 後執行 `make up` 與 `make seed`（Docker Compose 2.24.4 以上）。
 
+- 前面已有 Nginx Proxy Manager 這類反向代理時，把它的內網 IP 設為 `UPSTREAM_PROXY`：憑證由它管理，caddy 改在 80 埠以 http 只接受它的連線（`docker/Caddyfile.behind-proxy`）。
 - 網域的 DNS（A，有 IPv6 時加上 AAAA）要先指向主機，否則憑證申請會失敗。想先在本機試，把 `SITE_DOMAIN` 設為 `localhost`，瀏覽器會警告憑證不受信任。
 - 對外只剩 80 與 443；PostgreSQL 與 API 不再開放埠，`APP_ENV` 固定為 `prod`。
 - `POSTGRES_PASSWORD` 只在第一次建立資料庫時生效，已有資料時要在資料庫內自行更改。
@@ -191,7 +192,7 @@ Dockerfile        多階段建置：server、worker、tools、web
 docker-compose.yml 服務與開發工具容器（profiles: tools、dev、bench）
 docker-compose.prod.yml 公開上線時加上 HTTPS（caddy）並關閉其他埠
 deploy.sh         主機上的安裝、更新、備份與還原（docs/deploy.md）
-docker/           nginx.conf、Caddyfile、migrate.sh、pg-upgrade.sh
+docker/           nginx.conf、Caddyfile、Caddyfile.behind-proxy、migrate.sh、pg-upgrade.sh
 cmd/server/       API 伺服器
 cmd/worker/       背景工作者（結算與刷新）
 cmd/reconcile/    帳本對帳工具（共用 internal/invariants 的檢查）

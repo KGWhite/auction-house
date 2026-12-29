@@ -3,6 +3,9 @@
 # unchanged. Needs Linux and Docker Compose 2.24.4 or later (!override).
 #
 #   browser -> caddy (80, 443) -> web (nginx, no published port) -> server
+#
+# With UPSTREAM_PROXY set, another reverse proxy holds the certificate and caddy
+# only listens on port 80 (docker/Caddyfile.behind-proxy).
 
 x-prod-env: &prod-env
   APP_ENV: prod # whatever .env says
@@ -24,9 +27,10 @@ services:
     network_mode: host
     environment:
       SITE_DOMAIN: ${SITE_DOMAIN:?set SITE_DOMAIN in .env}
+      UPSTREAM_PROXY: ${UPSTREAM_PROXY:-}
       WEB_IP: &web-ip 172.30.254.2
     volumes:
-      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./docker/Caddyfile${UPSTREAM_PROXY:+.behind-proxy}:/etc/caddy/Caddyfile:ro
       - caddydata:/data # certificates; losing them means requesting new ones
       - caddyconfig:/config
     depends_on:

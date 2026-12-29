@@ -10,6 +10,8 @@
 | 網域 | 在網域商新增一筆 **A 紀錄**，指向主機的對外 IPv4。沒有設定主機的 IPv6 時，不要留 AAAA 紀錄 |
 | 防火牆 | 雲端主機的「安全群組」或「防火牆規則」開放 TCP 22（登入用）、80、443，以及 UDP 443 |
 
+前面已經有 Nginx Proxy Manager（NPM）這類反向代理負責 HTTPS 時，網域與防火牆的設定不同，請先看[放在 NPM 後面](#放在-npm-後面)。
+
 如果是家裡的機器，要在路由器把 80 與 443 埠轉到這台主機，而且網路要有固定或可從外面連到的 IP。
 
 用 Cloudflare 管理網域時，請先把那筆紀錄設為「僅 DNS」（灰色雲朵）。經過它的代理時，所有玩家會被當成少數幾個 IP 而一起被限流。
@@ -38,10 +40,11 @@ sudo git clone https://github.com/KGWhite/auction-house.git /opt/auction-house
 cd /opt/auction-house && sudo ./deploy.sh install
 ```
 
-最後一個指令會問你兩件事：
+最後一個指令會問你三件事：
 
 1. **網域**：輸入 `game.example.com` 這樣的名稱。
-2. **顯示的 IP 是不是這台主機**：是就輸入 `yes`。不是的話按 Enter 取消，先到網域商修正。
+2. **前面有沒有另一個反向代理**：沒有就直接按 Enter。
+3. **顯示的 IP 是不是這台主機**：是就輸入 `yes`。不是的話按 Enter 取消，先到網域商修正。
 
 資料庫密碼會自動產生，存在主機的 `/opt/auction-house/.env`，不用記，也不要貼給別人。
 
@@ -52,6 +55,39 @@ cd /opt/auction-house && sudo ./deploy.sh install
 ```
 
 用瀏覽器打開它，建立一個帳號試玩。中途失敗的話，修正後再執行一次同樣的指令即可，不會重複安裝。
+
+### 放在 NPM 後面
+
+適用於只有一個對外 IP，而且 80 與 443 已經給 NPM 用的情況。憑證由 NPM 管理，遊戲主機只用 http 接收它轉來的連線：
+
+```
+玩家 ──https──▶ NPM ──http──▶ 遊戲主機的 80 埠
+```
+
+**NPM 這邊**：網域的 A 紀錄指向 NPM 的對外 IP，再新增一個 Proxy Host：
+
+| 項目 | 設定 |
+| --- | --- |
+| Scheme / Forward Hostname / Port | `http`、遊戲主機的內網 IP、`80` |
+| Cache Assets | 關閉 |
+| SSL | 申請 Let's Encrypt 憑證，開啟 Force SSL 與 HTTP/2 |
+| Advanced | `proxy_buffering off;` 與 `proxy_read_timeout 60s;` |
+
+- 遊戲主機的內網 IP 要固定，路由器不要把任何埠直接轉到它。
+- NPM 要看得到玩家真正的 IP（在它的 access log 裡是 `[Client …]`）。如果都是同一個內網 IP，所有玩家會被當成同一人而一起被限流。
+- NPM 預設每個 CPU 核心只能同時服務約 250 位玩家，因為每個 nginx 行程只有 512 條連線，而每位在線玩家用掉兩條。人數多時，在 NPM 的資料目錄新增 `nginx/custom/events.conf`，內容是 `worker_connections 16384;`，再重新啟動 NPM。
+
+**遊戲主機這邊**：安裝時的第二個問題，輸入 **NPM 連到這台主機時使用的內網 IP**（不是遊戲主機自己的 IP，也不是對外 IP），之後就不會再問第三個問題。遊戲只接受從這個 IP 來的連線，並且只相信它回報的玩家 IP。
+
+安裝的最後會從外面的網址檢查一次，之後也可以用 `sudo auction status` 查看「對外」那一行。如果它說 NPM 實際上是從另一個 IP 連進來，確認那就是 NPM 之後，修改 `.env` 的 `UPSTREAM_PROXY`，再執行一次安裝，資料不會受影響：
+
+```bash
+sudo nano /opt/auction-house/.env
+```
+
+```bash
+sudo auction install
+```
 
 ## 4. 更新
 
@@ -138,6 +174,8 @@ sudo auction restore ~/auction.dump
 ```bash
 cd /opt/auction-house && sudo docker compose logs --tail 30 caddy
 ```
+
+**網頁顯示「Only the reverse proxy set as UPSTREAM_PROXY may connect here」**：`UPSTREAM_PROXY` 和 NPM 實際使用的 IP 不同，見[放在 NPM 後面](#放在-npm-後面)。不經過 NPM、直接用內網 IP 連遊戲主機時不能玩（空白頁或這個訊息）是正常的，請用網域。
 
 **「80 或 443 埠已被其他程式使用」**：主機上已有其他網站程式，常見的是 Apache 或 nginx。確定不需要它們時：`sudo systemctl disable --now apache2 nginx`。
 
