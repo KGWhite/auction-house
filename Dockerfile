@@ -3,9 +3,9 @@
 # Multi-stage build. Targets: server, worker, tools, web.
 #   docker build --target server -t auctionhouse-server .
 
-ARG GO_VERSION=1.27
-ARG NODE_VERSION=24
-ARG ALPINE_VERSION=3.22
+ARG GO_VERSION=1.27.5
+ARG NODE_VERSION=26
+ARG ALPINE_VERSION=3.25
 
 # ---------------------------------------------------------------- Go build
 FROM golang:${GO_VERSION} AS gobuild
@@ -18,7 +18,7 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
     go build -trimpath -ldflags="-s -w" -o /out/ \
       ./cmd/server ./cmd/worker ./cmd/reconcile ./cmd/seed ./cmd/k6prep ./cmd/demo-race ./cmd/resetpw
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
-    GOBIN=/out go install github.com/pressly/goose/v3/cmd/goose@v3.26.0
+    GOBIN=/out go install github.com/pressly/goose/v3/cmd/goose@v3.30.2
 
 # ---------------------------------------------------------------- server
 FROM alpine:${ALPINE_VERSION} AS server
@@ -55,7 +55,7 @@ RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
 COPY web/ ./
 RUN npm run build
 
-FROM nginx:1.29-alpine AS web
+FROM nginx:1.30-alpine AS web
 # Every open page holds two connections (browser and server); the default of
 # 1024 per worker process would allow only about 500 viewers each.
 RUN sed -i -e 's/worker_connections .*;/worker_connections 16384;/' \
