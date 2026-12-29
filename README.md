@@ -70,13 +70,12 @@ SUPPLY_INTERVAL=1m
 ### 正式環境
 
 - `APP_ENV` 沒有設定時就是 `prod`：扮演玩家的標頭無效，`make seed` 也不會建立密碼公開的種子玩家。
-需要一台 Linux 主機（Docker Compose 2.24.4 以上）、一個網域，以及對外開放的 80 與 443 埠（TCP；443 另開 UDP 可使用 HTTP/3）。
 
-```bash
-cp .env.prod.example .env    # 填入 SITE_DOMAIN 與 POSTGRES_PASSWORD
-make up                      # 多啟動一個 caddy，自動申請與更新 Let's Encrypt 憑證
-make seed                    # 物品模板與第一輪拍賣，不建立種子玩家
-```
+**安裝、更新、備份與還原的逐步說明見 [docs/deploy.md](docs/deploy.md)**，都由 `deploy.sh` 完成。
+需要一台 Linux 主機、一個網域，以及對外開放的 80 與 443 埠（TCP；443 另開 UDP 可使用 HTTP/3）。
+
+- `deploy.sh install` 依 `.env.prod.example` 建立 `.env`，並以 `docker-compose.prod.yml` 多啟動一個 caddy，自動申請與更新 Let's Encrypt 憑證。
+  也可以自己填好 `.env` 後執行 `make up` 與 `make seed`（Docker Compose 2.24.4 以上）。
 
 - 網域的 DNS（A，有 IPv6 時加上 AAAA）要先指向主機，否則憑證申請會失敗。想先在本機試，把 `SITE_DOMAIN` 設為 `localhost`，瀏覽器會警告憑證不受信任。
 - 對外只剩 80 與 443；PostgreSQL 與 API 不再開放埠，`APP_ENV` 固定為 `prod`。
@@ -191,6 +190,7 @@ make demo-race
 Dockerfile        多階段建置：server、worker、tools、web
 docker-compose.yml 服務與開發工具容器（profiles: tools、dev、bench）
 docker-compose.prod.yml 公開上線時加上 HTTPS（caddy）並關閉其他埠
+deploy.sh         主機上的安裝、更新、備份與還原（docs/deploy.md）
 docker/           nginx.conf、Caddyfile、migrate.sh、pg-upgrade.sh
 cmd/server/       API 伺服器
 cmd/worker/       背景工作者（結算與刷新）
@@ -217,7 +217,7 @@ queries/ migrations/ SQL 查詢與 goose 遷移
 tests/            併發測試（出價、結算、結標瞬間）
 web/              React 前端
 k6/               壓測腳本
-docs/             decisions.md（設計決策）、benchmarks.md（基準數字）
+docs/             deploy.md（部署步驟）、decisions.md（設計決策）、benchmarks.md（基準數字）
 ```
 
 ## HTTP API 摘要

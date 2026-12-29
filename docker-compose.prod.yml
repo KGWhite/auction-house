@@ -9,8 +9,14 @@ x-prod-env: &prod-env
   # The default password is public.
   DATABASE_URL: postgres://${POSTGRES_USER:-auction}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-auction}?sslmode=disable
 
+# Docker keeps container logs without a limit by default, which fills the disk.
+x-logging: &logging
+  driver: json-file
+  options: { max-size: 20m, max-file: "5" }
+
 services:
   caddy:
+    logging: *logging
     image: caddy:2.11-alpine
     # On the host's network Caddy sees every client's real address. Behind a
     # published port, IPv6 clients could all appear as Docker's gateway and would
@@ -28,6 +34,7 @@ services:
     restart: unless-stopped
 
   web:
+    logging: *logging
     # Caddy is on the host's network and reaches this address directly. Behind a
     # published port every connection would also pass Docker's proxy process.
     ports: !override []
@@ -38,14 +45,17 @@ services:
       - ./docker/nginx-behind-proxy.conf:/etc/nginx/conf.d/behind-proxy.conf:ro
 
   postgres:
+    logging: *logging
     ports: !override []
     restart: unless-stopped
 
   server:
+    logging: *logging
     ports: !override []
     environment: *prod-env
 
   worker:
+    logging: *logging
     environment: *prod-env
   migrate:
     environment: *prod-env
