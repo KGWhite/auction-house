@@ -30,21 +30,34 @@ x-app-env: &app-env
 
 services:
   postgres:
-    image: postgres:16
-    environment:
+    image: postgres:19
+    environment: &postgres-env
       POSTGRES_USER: ${POSTGRES_USER:-auction}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-auction}
       POSTGRES_DB: ${POSTGRES_DB:-auction}
-    command: ["postgres", "-c", "max_connections=300"]
+    command: &postgres-command ["postgres", "-c", "max_connections=300"]
     ports:
       - "${POSTGRES_PORT:-5432}:5432"
     volumes:
-      - pgdata:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-auction} -d ${POSTGRES_DB:-auction}"]
+      # Since 18 the image keeps its data in <major>/docker below this directory. It
+      # refuses to start on a volume written by postgres:16: run `make pg-upgrade`.
+      - pgdata:/var/lib/postgresql
+    healthcheck: &postgres-healthcheck
+      # Over TCP: the temporary server that initializes a new volume only has a socket.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${POSTGRES_USER:-auction} -d ${POSTGRES_DB:-auction}"]
       interval: 2s
       timeout: 3s
       retries: 30
+
+  # Only for docker/pg-upgrade.sh (make pg-upgrade): reads a volume written by postgres:16.
+  postgres-16:
+    profiles: ["upgrade"]
+    image: postgres:16
+    environment: *postgres-env
+    command: *postgres-command
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck: *postgres-healthcheck
 
   migrate:
     build: { context: ., target: tools }
@@ -96,7 +109,7 @@ services:
   # ---- development toolchain (profile "dev"): tests, sqlc, frontend checks ----
   go:
     profiles: ["dev"]
-    image: golang:1.27
+    image: golang:1.27.5
     working_dir: /src
     volumes:
       - .:/src
@@ -111,11 +124,11 @@ services:
     depends_on:
       postgres: { condition: service_healthy }
 
-  # Same toolchain, but the tests start their own postgres:16 containers with
+  # Same toolchain, but the tests start their own postgres:19 containers with
   # testcontainers-go through the host's Docker socket (no TEST_DATABASE_URL).
   go-tc:
     profiles: ["dev"]
-    image: golang:1.27
+    image: golang:1.27.5
     working_dir: /src
     volumes:
       - .:/src
@@ -131,14 +144,14 @@ services:
 
   sqlc:
     profiles: ["dev"]
-    image: sqlc/sqlc:1.31.1
+    image: sqlc/sqlc:1.32.0
     working_dir: /src
     volumes:
       - .:/src
 
   node:
     profiles: ["dev"]
-    image: node:24-alpine
+    image: node:26-alpine
     working_dir: /web
     environment:
       API_PROXY_TARGET: http://server:8080
