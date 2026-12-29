@@ -32,7 +32,7 @@ import (
 // always sends the current committed state, never deltas, so merged or lost
 // notifications cannot leave a client with wrong data.
 const (
-	liveInterval = 100 * time.Millisecond // minimum time between two rounds of changes
+	liveInterval = 500 * time.Millisecond // minimum time between two rounds of changes; most of the CPU time goes into sending them
 	liveSweep    = 2 * time.Second        // re-read all active auctions: time bands, new rounds, lost notifications
 	livePing     = 15 * time.Second
 	liveTimeout  = 10 * time.Second // for one write to a client, and for one round of queries

@@ -11,5 +11,5 @@
 	}
 	# Caddy replaces any X-Forwarded-For sent by the client, keeps Host, and
 	# passes server-sent events on at once.
-	reverse_proxy 127.0.0.1:{$WEB_PORT}
+	reverse_proxy {$WEB_IP}:80
 }
