@@ -4,6 +4,7 @@ import { api, ApiError } from '../api'
 import { formatGold, parseAmount } from '../format'
 import { TIME_BAND_LABELS, TIME_BAND_STYLES, bidAcceptedMessage, bidErrorMessage, bracketLabel, itemTypeLabel } from '../labels'
 import type { Auction, Me, Viewer } from '../types'
+import { ItemArt } from './ItemArt'
 
 interface TableProps {
   auctions: Auction[]
@@ -13,22 +14,22 @@ interface TableProps {
 
 export function AuctionTable({ auctions, me, viewer }: TableProps) {
   return (
-    <div className="overflow-x-auto rounded-lg bg-white shadow-sm ring-1 ring-slate-200">
+    <div className="slab overflow-x-auto">
       {/* Too narrow for five columns below lg: each row becomes a card there. */}
       <table className="block w-full text-left text-sm lg:table">
-        <thead className="hidden bg-slate-50 text-xs uppercase tracking-wide text-slate-500 lg:table-header-group">
+        <thead className="hidden bg-wine text-sm text-[#ffe6ae] lg:table-header-group">
           <tr>
-            <th className="px-4 py-3 font-medium">物品</th>
-            <th className="px-4 py-3 font-medium">目前價格 / 最低下一口價</th>
-            <th className="px-4 py-3 font-medium">最高出價者</th>
-            <th className="px-4 py-3 font-medium">剩餘時間</th>
-            <th className="px-4 py-3 font-medium">出價</th>
+            <th className="px-4 py-2.5 font-medium">物品</th>
+            <th className="px-4 py-2.5 font-medium">目前價格 / 最低下一口價</th>
+            <th className="px-4 py-2.5 font-medium">最高出價者</th>
+            <th className="px-4 py-2.5 font-medium">剩餘時間</th>
+            <th className="px-4 py-2.5 font-medium">出價</th>
           </tr>
         </thead>
-        <tbody className="block lg:table-row-group divide-y divide-slate-100">
+        <tbody className="block lg:table-row-group divide-y divide-[#dccdaf]">
           {auctions.length === 0 ? (
             <tr className="block lg:table-row">
-              <td colSpan={5} className="block lg:table-cell px-4 py-10 text-center text-slate-400">
+              <td colSpan={5} className="block lg:table-cell px-4 py-10 text-center text-ink-soft">
                 目前沒有符合條件的拍賣
               </td>
             </tr>
@@ -44,28 +45,35 @@ export function AuctionTable({ auctions, me, viewer }: TableProps) {
 function AuctionRow({ auction: a, me, viewer }: { auction: Auction; me: Me | undefined; viewer: Viewer | null }) {
   return (
     <tr
-      className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-3 p-4 align-top hover:bg-slate-50/60 lg:table-row"
+      className={`grid grid-cols-[1fr_auto] gap-x-4 gap-y-3 p-4 align-middle lg:table-row ${
+        a.is_mine ? 'bg-[#e3ead3]' : a.i_have_bid ? 'bg-[#fbe3c0]' : ''
+      }`}
       data-testid={`auction-${a.id}`}
     >
-      <td className="lg:px-4 lg:py-3">
-        <div className="font-medium">{a.item.name}</div>
-        <div className="text-xs text-slate-500">
-          {itemTypeLabel(a.item.type)} · {a.item.level} 級
+      <td className="lg:px-4 lg:py-2">
+        <div className="flex items-center gap-3.5">
+          <ItemArt item={a.item} className="h-20 w-[4.25rem] lg:h-[4.25rem] lg:w-[3.75rem]" />
+          <div>
+            <div className="font-serif text-lg leading-snug">{a.item.name}</div>
+            <div className="text-xs text-ink-soft">
+              {itemTypeLabel(a.item.type)} · {a.item.level} 級
+            </div>
+          </div>
         </div>
       </td>
       <td className="order-2 tabular-nums lg:px-4 lg:py-3">
         {a.has_bids ? (
           <>
-            <div className="font-semibold">
-              <span className="mr-1 text-xs font-normal text-slate-500 lg:hidden">目前價格</span>
+            <div className="text-lg font-bold">
+              <span className="mr-1 text-xs font-normal text-ink-soft lg:hidden">目前價格</span>
               {formatGold(a.current_price)}
             </div>
-            <div className="text-xs text-slate-500">最低下一口價 {formatGold(a.min_next_bid)}</div>
+            <div className="text-xs text-ink-soft">最低下一口價 {formatGold(a.min_next_bid)}</div>
           </>
         ) : (
           <>
-            <div className="font-semibold">
-              <span className="mr-1 text-xs font-normal text-slate-500">起標價</span>
+            <div className="text-lg font-bold">
+              <span className="mr-1 text-xs font-normal text-ink-soft">起標價</span>
               {formatGold(a.current_price)}
             </div>
           </>
@@ -75,8 +83,8 @@ function AuctionRow({ auction: a, me, viewer }: { auction: Auction; me: Me | und
         <TopBidder auction={a} />
       </td>
       <td className="order-1 text-right lg:px-4 lg:py-3 lg:text-left">
-        <span className="mr-1 text-xs text-slate-500 lg:hidden">剩餘</span>
-        <span className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ${TIME_BAND_STYLES[a.time_band]}`}>
+        <span className="mr-1 text-xs text-ink-soft lg:hidden">剩餘</span>
+        <span className={`inline-block rounded-xs px-2.5 py-0.5 text-sm font-bold ring-1 ${TIME_BAND_STYLES[a.time_band]}`}>
           {TIME_BAND_LABELS[a.time_band]}
         </span>
       </td>
@@ -88,16 +96,16 @@ function AuctionRow({ auction: a, me, viewer }: { auction: Auction; me: Me | und
 }
 
 function TopBidder({ auction: a }: { auction: Auction }) {
-  if (a.is_mine) return <span className="font-semibold text-emerald-600">你是最高者</span>
+  if (a.is_mine) return <span className="font-bold text-laurel">你是最高者</span>
   if (a.i_have_bid) {
     return (
       <div>
-        <span className="font-semibold text-yellow-600">你已被超越</span>
-        {a.top_bidder_name && <div className="text-xs text-slate-500">最高：{a.top_bidder_name}</div>}
+        <span className="font-bold text-ember">你已被超越</span>
+        {a.top_bidder_name && <div className="text-xs text-ink-soft">最高：{a.top_bidder_name}</div>}
       </div>
     )
   }
-  if (!a.has_bids) return <span className="text-slate-400">尚無出價</span>
+  if (!a.has_bids) return <span className="text-ink-soft">尚無出價</span>
   return <span>{a.top_bidder_name}</span>
 }
 
@@ -172,7 +180,7 @@ function BidCell({ auction: a, me, viewer }: { auction: Auction; me: Me | undefi
           type="text"
           inputMode="numeric"
           aria-label={`對 ${a.item.name} 的出價金額`}
-          className="min-w-0 flex-1 rounded border border-slate-300 px-3 py-2 text-right text-base tabular-nums disabled:bg-slate-100 lg:w-28 lg:flex-none lg:px-2 lg:py-1 lg:text-sm"
+          className="field min-w-0 flex-1 px-3 py-2 text-right text-base tabular-nums lg:w-28 lg:flex-none lg:py-1.5"
           value={value}
           disabled={disabledReason !== null}
           onChange={(e) => {
@@ -183,14 +191,14 @@ function BidCell({ auction: a, me, viewer }: { auction: Auction; me: Me | undefi
         <button
           type="submit"
           disabled={disabled}
-          className="rounded bg-indigo-600 px-5 py-2 text-base font-medium text-white transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:bg-slate-300 lg:px-3 lg:py-1 lg:text-sm"
+          className="btn min-w-20 px-5 pt-2 pb-2.5 text-base lg:px-4 lg:pt-1.5 lg:pb-2"
         >
           {bid.isPending ? '送出中…' : a.is_mine ? '領先中' : '出價'}
         </button>
       </form>
-      {disabledReason && <div className="text-xs text-slate-400">{disabledReason}</div>}
+      {disabledReason && <div className="text-xs text-ink-soft">{disabledReason}</div>}
       {feedback && !outdated && (
-        <div role="status" className={`text-xs ${feedback.kind === 'ok' ? 'text-emerald-600' : 'text-red-600'}`}>
+        <div role="status" className={`text-xs ${feedback.kind === 'ok' ? 'font-medium text-laurel' : 'font-medium text-pompeii'}`}>
           {feedback.text}
         </div>
       )}

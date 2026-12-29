@@ -10,13 +10,13 @@ interface Props {
   onChange: (f: Filters) => void
 }
 
-const selectClass = 'rounded border border-slate-300 bg-white px-2 py-1 text-sm'
+const selectClass = 'field min-w-0 px-2 py-2 text-sm sm:py-1.5'
 
 export function FilterBar({ filters, live, secondsSinceUpdate, onChange }: Props) {
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg bg-white px-4 py-3 shadow-sm ring-1 ring-slate-200">
-      <label className="flex items-center gap-2 text-sm">
-        <span className="text-slate-500">等級區間</span>
+    <div className="slab grid grid-cols-2 gap-x-3 gap-y-2 px-4 py-3 sm:flex sm:flex-wrap sm:items-center sm:gap-x-5">
+      <label className="flex flex-col gap-1 text-sm sm:flex-row sm:items-center sm:gap-2">
+        <span className="font-medium text-ink-soft">等級區間</span>
         <select
           className={selectClass}
           value={String(filters.bracket)}
@@ -31,8 +31,8 @@ export function FilterBar({ filters, live, secondsSinceUpdate, onChange }: Props
         </select>
       </label>
 
-      <label className="flex items-center gap-2 text-sm">
-        <span className="text-slate-500">物品類型</span>
+      <label className="flex flex-col gap-1 text-sm sm:flex-row sm:items-center sm:gap-2">
+        <span className="font-medium text-ink-soft">物品類型</span>
         <select className={selectClass} value={filters.type} onChange={(e) => onChange({ ...filters, type: e.target.value })}>
           <option value="">全部</option>
           {ITEM_TYPES.map((t) => (
@@ -43,8 +43,8 @@ export function FilterBar({ filters, live, secondsSinceUpdate, onChange }: Props
         </select>
       </label>
 
-      <label className="flex items-center gap-2 text-sm">
-        <span className="text-slate-500">排序</span>
+      <label className="flex flex-col gap-1 text-sm sm:flex-row sm:items-center sm:gap-2">
+        <span className="font-medium text-ink-soft">排序</span>
         <select
           className={selectClass}
           value={filters.sort}
@@ -58,7 +58,8 @@ export function FilterBar({ filters, live, secondsSinceUpdate, onChange }: Props
         </select>
       </label>
 
-      <span className="ml-auto text-sm text-slate-500" data-testid="update-status">
+      <span className="ml-auto flex items-center gap-2 self-end py-2 text-sm text-ink-soft sm:self-auto sm:py-0" data-testid="update-status">
+        <span className={`size-2 shrink-0 rounded-full ${live ? 'bg-laurel' : 'bg-ember'}`} />
         {secondsSinceUpdate === null ? '載入中…' : live ? '即時更新中' : `重新連線中，${secondsSinceUpdate} 秒前更新`}
       </span>
     </div>

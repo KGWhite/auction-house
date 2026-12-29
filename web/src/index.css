@@ -1,6 +1,134 @@
 @import "tailwindcss";
 
-body {
-  @apply bg-slate-100 text-slate-900 antialiased;
-  font-family: "Noto Sans TC", "Microsoft JhengHei", system-ui, -apple-system, "Segoe UI", sans-serif;
+/* Headings, item names and prices only; see assets/fonts/README.md. */
+@font-face {
+  font-family: "Arena Serif";
+  src: url("./assets/fonts/NotoSerifTC-subset.woff2") format("woff2");
+  font-weight: 700;
+  font-display: swap;
+}
+
+@theme {
+  --font-sans: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-serif: "Arena Serif", var(--font-sans);
+
+  --color-sand: #c08f4f; /* the arena floor: page background */
+  --color-slab: #f7f0e2; /* travertine: every panel */
+  --color-slab-dim: #eadfc8;
+  --color-edge: #b79a6c;
+  --color-ink: #2c1712;
+  --color-ink-soft: #6a5040;
+  --color-wine: #3d110e; /* status bar, table head */
+  --color-pompeii: #9b2219; /* the one action colour */
+  --color-pompeii-dark: #6d1510;
+  --color-gold: #f0c35a;
+  --color-gold-dark: #a56f1d;
+  --color-laurel: #2c6547; /* leading, won */
+  --color-ember: #a8480d; /* outbid */
+}
+
+@layer base {
+  html {
+    color-scheme: light;
+  }
+  body {
+    @apply bg-sand font-sans text-ink antialiased;
+    background-image: url("./assets/sand.svg");
+    background-size: 160px;
+  }
+  :focus-visible {
+    outline: 3px solid var(--color-gold-dark);
+    outline-offset: 2px;
+  }
+  .on-dark :focus-visible {
+    outline-color: var(--color-gold);
+  }
+  .on-dark dialog :focus-visible {
+    outline-color: var(--color-gold-dark);
+  }
+}
+
+@layer components {
+  .slab {
+    @apply rounded-sm bg-slab ring-1 ring-edge;
+    box-shadow:
+      inset 0 2px 0 #fffaf0,
+      0 3px 0 #8a6231,
+      0 8px 16px rgb(60 30 10 / 0.25);
+  }
+  .field {
+    @apply rounded-sm border border-edge bg-white text-ink disabled:bg-slab-dim disabled:text-ink-soft;
+  }
+  .btn {
+    @apply cursor-pointer rounded-sm bg-pompeii font-bold text-white transition-colors hover:bg-[#b32a20] disabled:cursor-not-allowed disabled:bg-[#d8c9ab] disabled:text-ink-soft;
+    box-shadow: inset 0 -3px 0 var(--color-pompeii-dark);
+  }
+  .btn:disabled {
+    box-shadow: none;
+  }
+  .btn-gold {
+    @apply cursor-pointer rounded-sm bg-gold font-bold text-ink transition-colors hover:bg-[#ffd97d] disabled:cursor-not-allowed disabled:bg-[#b79a6c];
+    box-shadow: inset 0 -3px 0 var(--color-gold-dark);
+  }
+  .btn-plain {
+    @apply cursor-pointer rounded-sm border border-edge bg-slab transition-colors hover:bg-slab-dim;
+  }
+
+  /* The stands. Clipped from the bottom, so the arcade stays in view. */
+  .arena {
+    background: #2c0f1c url("./assets/arena.svg") center 30% / cover no-repeat;
+  }
+  .meander {
+    height: 14px;
+    background: url("./assets/meander.svg") center / 24px 14px repeat-x;
+  }
+
+  /* Tabula ansata: the Roman inscription plate with a dovetail handle on each side. */
+  .tabula {
+    @apply relative border-2 border-gold bg-wine font-serif text-[#ffe6ae];
+    box-shadow: 0 4px 14px rgb(20 5 5 / 0.55);
+  }
+  .tabula::before,
+  .tabula::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    width: 18px;
+    height: 34px;
+    translate: 0 -50%;
+    background: var(--color-gold);
+    clip-path: polygon(0 0, 100% 34%, 100% 66%, 0 100%);
+  }
+  .tabula::before {
+    right: 100%;
+  }
+  .tabula::after {
+    left: 100%;
+    scale: -1 1;
+  }
+
+  /* Each item stands in an arch of the arcade; the colour follows its quality. */
+  .niche {
+    @apply grid shrink-0 place-items-center rounded-t-full rounded-b-xs;
+    box-shadow:
+      inset 0 0 0 2px var(--niche-edge),
+      inset 0 6px 8px rgb(0 0 0 / 0.35);
+    background: var(--niche);
+  }
+  .niche-1 {
+    --niche: #4a2f22;
+    --niche-edge: #9a6a45;
+  }
+  .niche-2 {
+    --niche: #38444c;
+    --niche-edge: #8fa1ac;
+  }
+  .niche-3 {
+    --niche: #5b1712;
+    --niche-edge: #dca640;
+  }
+  .niche-4 {
+    --niche: #3a1840;
+    --niche-edge: #c79be0;
+  }
 }
