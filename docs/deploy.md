@@ -1,0 +1,146 @@
+# 部署到主機
+
+照順序做完就能上線，之後更新只要一個指令。每個灰色區塊都可以直接複製貼上。
+
+## 1. 準備
+
+| 項目 | 需要什麼 |
+| --- | --- |
+| 主機 | Ubuntu 24.04 LTS，建議 2 核心、4 GB 記憶體、40 GB 磁碟，最好只放這個遊戲 |
+| 網域 | 在網域商新增一筆 **A 紀錄**，指向主機的對外 IPv4。沒有設定主機的 IPv6 時，不要留 AAAA 紀錄 |
+| 防火牆 | 雲端主機的「安全群組」或「防火牆規則」開放 TCP 22（登入用）、80、443，以及 UDP 443 |
+
+如果是家裡的機器，要在路由器把 80 與 443 埠轉到這台主機，而且網路要有固定或可從外面連到的 IP。
+
+用 Cloudflare 管理網域時，請先把那筆紀錄設為「僅 DNS」（灰色雲朵）。經過它的代理時，所有玩家會被當成少數幾個 IP 而一起被限流。
+
+## 2. 登入主機
+
+Windows 請開啟 PowerShell，把帳號和 IP 換成主機商給你的（帳號通常是 `ubuntu` 或 `root`）：
+
+```
+ssh ubuntu@203.0.113.10
+```
+
+第一次連線會問 `Are you sure you want to continue connecting`，輸入 `yes`。看到 `ubuntu@主機名稱:~$` 就是登入成功，以下指令都在這裡執行。
+
+## 3. 安裝
+
+```bash
+sudo apt-get update && sudo apt-get install -y git make curl
+```
+
+```bash
+sudo git clone https://github.com/KGWhite/auction-house.git /opt/auction-house
+```
+
+```bash
+cd /opt/auction-house && sudo ./deploy.sh install
+```
+
+最後一個指令會問你兩件事：
+
+1. **網域**：輸入 `game.example.com` 這樣的名稱。
+2. **顯示的 IP 是不是這台主機**：是就輸入 `yes`。不是的話按 Enter 取消，先到網域商修正。
+
+資料庫密碼會自動產生，存在主機的 `/opt/auction-house/.env`，不用記，也不要貼給別人。
+
+整個過程約 5–20 分鐘，「建置遊戲」那一步會安靜很久。成功時最後一行是：
+
+```
+安裝完成：https://game.example.com
+```
+
+用瀏覽器打開它，建立一個帳號試玩。中途失敗的話，修正後再執行一次同樣的指令即可，不會重複安裝。
+
+## 4. 更新
+
+先在 GitHub 確認 `main` 最新的檢查是綠色勾勾，再登入主機執行：
+
+```bash
+sudo auction update
+```
+
+它會依序：建置新版（玩家可以繼續玩）→ 暫停遊戲 → 備份資料庫 → 更新 → 檢查遊戲與金幣帳本 → 重新開放。測試時暫停約 15 秒，資料多了會變長。成功時最後一行是：
+
+```
+更新完成（1a2b3c4 這一版的說明），暫停了 15 秒。
+```
+
+任何一步失敗都會**自動回到前一版**，最後會顯示「已回到前一版」，並指出紀錄檔的位置。把畫面上的錯誤訊息貼給 Claude 就好。更新途中 SSH 斷線沒有關係，它會自己做完，重新登入後用 `sudo auction status` 查看結果。
+
+更新後才發現有問題，可以手動回到前一版（只能回一版）：
+
+```bash
+sudo auction rollback
+```
+
+如果那次更新改過資料庫結構，資料也會回到更新前，之後的遊玩紀錄會消失。執行前會先說明並請你確認。
+
+## 5. 備份
+
+安裝後，每天凌晨 4 點（台北時間）會自動備份，保留最近 14 份。更新和還原之前也會自動備份。立刻備份一份：
+
+```bash
+sudo auction backup
+```
+
+**備份和遊戲在同一台主機上，主機壞了會一起消失**，請定期下載一份到自己的電腦。在主機上執行（取出最新的一份）：
+
+```bash
+sudo sh -c 'install -m 600 -o "$SUDO_USER" "$(ls -t /opt/auction-house/backups/*.dump | head -n 1)" "$(getent passwd "$SUDO_USER" | cut -d: -f6)/auction.dump"'
+```
+
+再到自己電腦的 PowerShell 執行：
+
+```
+scp ubuntu@203.0.113.10:auction.dump .
+```
+
+備份裡有所有玩家的資料與加密過的密碼，請不要公開或傳給別人。
+
+### 還原
+
+```bash
+sudo auction restore
+```
+
+它會列出主機上的備份，輸入編號再輸入 `yes`。目前的資料會先另外備份一份。
+
+換新主機時：先在新主機完成安裝，把備份傳過去（`scp auction.dump ubuntu@新IP:`），再執行：
+
+```bash
+sudo auction restore ~/auction.dump
+```
+
+## 6. 日常操作
+
+| 想做的事 | 指令 |
+| --- | --- |
+| 查看是否正常 | `sudo auction status` |
+| 看即時紀錄（按 Ctrl+C 離開） | `sudo make -C /opt/auction-house logs` |
+| 玩家忘記密碼 | `sudo make -C /opt/auction-house reset-password NAME=玩家名稱` |
+| 修改設定 | `sudo nano /opt/auction-house/.env`，可用的項目見 `.env.example` |
+| 讓設定生效 | `sudo make -C /opt/auction-house up` |
+| 更新主機系統 | `sudo apt-get update && sudo apt-get upgrade -y`（遊戲可能中斷一下） |
+| 停止遊戲 | `sudo make -C /opt/auction-house down` |
+
+- **不要執行 `make clean`**，它會刪除整個資料庫。
+- 只改 `.env`，不要改主機上的其他檔案，否則更新會停下來。
+- 主機重新開機後，遊戲會自動啟動。
+- `update` 不會更新 PostgreSQL。要套用它的小版本（同樣是 19），先備份，再執行：
+  `cd /opt/auction-house && sudo docker compose pull postgres && sudo make up`
+
+## 7. 常見問題
+
+**「還沒有 HTTPS 憑證」**：遊戲已經啟動，只是 Let's Encrypt 還連不到主機。確認網域指向正確的 IP，且防火牆開放 80 與 443。修正後會自動重試，用 `sudo auction status` 查看，看原因則用：
+
+```bash
+cd /opt/auction-house && sudo docker compose logs --tail 30 caddy
+```
+
+**「80 或 443 埠已被其他程式使用」**：主機上已有其他網站程式，常見的是 Apache 或 nginx。確定不需要它們時：`sudo systemctl disable --now apache2 nginx`。
+
+**「上一次更新中途中斷」**：例如更新時主機斷電。執行 `sudo auction rollback` 恢復，再重新更新。
+
+**「磁碟只剩…」**：用 `sudo docker system df` 查看用量。`sudo docker builder prune -af` 可以清掉建置快取，不影響遊戲資料，只是下次更新會比較久。
