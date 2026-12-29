@@ -1,0 +1,36 @@
+# Used instead of Caddyfile when UPSTREAM_PROXY is set: another reverse proxy,
+# such as Nginx Proxy Manager, holds the certificate and forwards plain HTTP.
+#
+#   browser -> that proxy (HTTPS) -> caddy (80) -> web (nginx) -> server
+{
+	servers {
+		# Take the client address from X-Forwarded-For, but only from that proxy.
+		# strict: read it from the right, where that proxy appends the address it
+		# has seen, so that addresses the client wrote there itself have no effect.
+		trusted_proxies static {$UPSTREAM_PROXY}
+		trusted_proxies_strict
+	}
+}
+
+http://{$SITE_DOMAIN} {
+	# Nobody may go around that proxy: it is what enforces HTTPS. 127.0.0.1 is
+	# deploy.sh on this host. The address helps to correct a wrong UPSTREAM_PROXY.
+	@others not remote_ip {$UPSTREAM_PROXY} 127.0.0.1
+	respond @others "Only the reverse proxy set as UPSTREAM_PROXY may connect here. This connection came from {remote_host}." 403
+
+	# The same headers as in Caddyfile.
+	header {
+		# 30 days; raise it once HTTPS has proven stable, since browsers remember it.
+		Strict-Transport-Security "max-age=2592000"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy same-origin
+	}
+	# nginx in "web" has used up the server's own header, and that proxy needs it
+	# to pass live updates on at once.
+	header /api/events X-Accel-Buffering no
+	reverse_proxy {$WEB_IP}:80 {
+		# One address, the client's; web takes the last one.
+		header_up X-Forwarded-For {client_ip}
+	}
+}

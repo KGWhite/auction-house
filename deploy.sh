@@ -77,10 +77,16 @@ need_install() {
   [ -f .env ] && command -v docker >/dev/null || die "還沒有安裝，請先執行：sudo ./deploy.sh install"
 }
 
-# Asks Caddy on this host for the game through its real name and certificate.
+# Asks Caddy on this host for the game through its real name and certificate, or
+# over HTTP when another proxy (UPSTREAM_PROXY) holds the certificate.
 site_ok() {
   local domain insecure=()
   domain=$(setting SITE_DOMAIN)
+  if [ -n "$(setting UPSTREAM_PROXY)" ]; then
+    curl -fsS --max-time 5 --noproxy "$domain" --resolve "$domain:80:127.0.0.1" \
+      -o /dev/null "http://$domain/api/session" 2>>"$LOG"
+    return
+  fi
   [ "$domain" != localhost ] || insecure=(-k)
   curl -fsS "${insecure[@]}" --max-time 5 --noproxy "$domain" --resolve "$domain:443:127.0.0.1" \
     -o /dev/null "https://$domain/api/session" 2>>"$LOG"
@@ -89,11 +95,36 @@ wait_site() { # wait_site SECONDS
   local end=$((SECONDS + $1))
   until site_ok; do
     if [ "$SECONDS" -ge "$end" ]; then
-      echo "https://$(setting SITE_DOMAIN)/api/session 沒有正常回應"
+      echo "這台主機上的 $(setting SITE_DOMAIN)/api/session 沒有正常回應"
       return 1
     fi
     sleep 2
   done
+}
+
+# Asks for the game the way players do, through UPSTREAM_PROXY, and says what to
+# correct. Never decides whether an update worked: that proxy is not ours.
+check_upstream() {
+  local domain proxy answer code body seen
+  domain=$(setting SITE_DOMAIN)
+  proxy=$(setting UPSTREAM_PROXY)
+  answer=$(curl -sS --max-time 10 --noproxy "$domain" -w '\n%{http_code}' "https://$domain/api/session" 2>>"$LOG") || true
+  code=${answer##*$'\n'}
+  body=${answer%$'\n'*}
+  seen=$(sed -n 's/.*UPSTREAM_PROXY.* came from \([0-9a-f.:]*\)\.$/\1/p' <<<"$body")
+  if [ "$code" = 200 ]; then
+    say "對外：https://$domain 經過反向代理（$proxy）正常"
+  elif [ -n "$seen" ]; then
+    say "對外：反向代理實際上是從 $seen 連進來，但設定的是 $proxy。"
+    say "      請確認 $seen 就是它，再把 $PWD/.env 的 UPSTREAM_PROXY 改成 $seen，然後執行 sudo auction install"
+  elif [[ $code = 50[234] ]]; then
+    say "對外：反向代理有回應，但連不到這台主機（$code）。請確認它轉送到 http、這台主機的內網 IP、80 埠。"
+  elif [ "${code:-000}" = 000 ]; then
+    say "對外：從這台主機連不到 https://$domain。可能是 DNS、憑證或反向代理還沒設好；"
+    say "      有些路由器不能從內網連自己的對外 IP，請用手機行動網路打開網址確認。"
+  else
+    say "對外：https://$domain 回應 $code，請確認反向代理的設定。"
+  fi
 }
 
 # ----------------------------------------------------------------- database
@@ -236,7 +267,7 @@ write_env() {
   if docker volume inspect "$(basename "$PWD" | tr '[:upper:]' '[:lower:]')_pgdata" >/dev/null 2>&1; then
     die "資料庫已經存在，但找不到 .env。請放回原本的 .env（裡面有資料庫密碼）再執行。"
   fi
-  local domain=${SITE_DOMAIN:-} addresses
+  local domain=${SITE_DOMAIN:-} proxy=${UPSTREAM_PROXY:-} addresses
   if [ -z "$domain" ]; then
     printf '玩家要使用的網域（例如 game.example.com）：'
     read -r domain || true
@@ -244,7 +275,18 @@ write_env() {
   domain=$(printf '%s' "$domain" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')
   domain=${domain#http://}; domain=${domain#https://}; domain=${domain%%/*}
   [[ $domain =~ ^([a-z0-9-]+\.)+[a-z0-9-]+$ || $domain = localhost ]] || die "「$domain」不是有效的網域。"
-  if [ "$domain" != localhost ]; then
+  if [ -z "${UPSTREAM_PROXY+set}" ]; then
+    echo "前面有沒有另一個反向代理（例如 Nginx Proxy Manager）負責 HTTPS？"
+    printf '有的話輸入它連到這台主機時使用的內網 IP，沒有就直接按 Enter：'
+    read -r proxy || true
+  fi
+  proxy=$(printf '%s' "$proxy" | tr -d '[:space:]')
+  if [ -n "$proxy" ]; then
+    [[ $proxy =~ ^((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(\.|$)){4}$ && $proxy != *. ]] || die "「$proxy」不是有效的 IPv4 位址。"
+    [[ " $(hostname -I) 127.0.0.1 " != *" $proxy "* ]] || die "$proxy 是這台主機自己的 IP，這裡要填的是反向代理的 IP。"
+    # Its DNS and certificate are that proxy's business, so nothing to confirm.
+    getent ahosts "$domain" >/dev/null || say "注意：現在還查不到 $domain 的 DNS，玩家要等它設定好才能進入。"
+  elif [ "$domain" != localhost ]; then
     # Repeated failures make Let's Encrypt refuse the domain for a while.
     addresses=$(getent ahosts "$domain" | awk '{print $1}' | sort -u | tr '\n' ' ') || true
     [ -n "$addresses" ] || die "查不到 $domain 的 DNS。請先在網域商新增 A 紀錄指向這台主機，等幾分鐘再執行一次。"
@@ -252,6 +294,7 @@ write_env() {
     confirm "這是這台主機對外的 IP 嗎？"
   fi
   sed -e "s/^SITE_DOMAIN=.*/SITE_DOMAIN=$domain/" \
+    -e "s/^UPSTREAM_PROXY=.*/UPSTREAM_PROXY=$proxy/" \
     -e "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')/" \
     .env.prod.example | install -m 600 /dev/stdin .env
   say "已建立 .env（網域與隨機產生的資料庫密碼，只有 root 能讀）。"
@@ -303,22 +346,36 @@ cmd_install() {
   [ -f .env ] || write_env
   docker compose config -q || die ".env 的設定不完整，請看上面的訊息。"
 
-  if [ -z "$(docker compose ps -q caddy)" ] && [ -n "$(ss -Hltn '( sport = :80 or sport = :443 )')" ]; then
+  local domain proxy ports='( sport = :80 or sport = :443 )'
+  domain=$(setting SITE_DOMAIN)
+  proxy=$(setting UPSTREAM_PROXY)
+  [ -z "$proxy" ] || ports='( sport = :80 )'
+  if [ -z "$(docker compose ps -q caddy)" ] && [ -n "$(ss -Hltn "$ports")" ]; then
     die "80 或 443 埠已被其他程式使用。執行 sudo ss -ltnp 查看是哪一個，停用後再試一次。"
   fi
   if command -v ufw >/dev/null && [[ $(ufw status) = "Status: active"* ]]; then
-    quiet "在主機防火牆（ufw）開放 80 與 443" sh -c 'ufw allow 80/tcp && ufw allow 443'
+    if [ -n "$proxy" ]; then
+      # From anywhere: Caddy refuses everyone else, and can then tell the address
+      # when UPSTREAM_PROXY is wrong.
+      quiet "在主機防火牆（ufw）開放 80" ufw allow 80/tcp
+    else
+      quiet "在主機防火牆（ufw）開放 80 與 443" sh -c 'ufw allow 80/tcp && ufw allow 443'
+    fi
   fi
 
   quiet "建置遊戲（第一次約 5–15 分鐘，畫面不會動是正常的）" docker compose build
-  quiet "啟動資料庫、遊戲與 HTTPS" docker compose up -d --no-build --wait --wait-timeout 300
+  quiet "啟動資料庫、遊戲與網站" docker compose up -d --no-build --wait --wait-timeout 300
   quiet "建立物品與第一輪拍賣" docker compose run --rm -T tools seed
   quiet "核對金幣帳本" reconcile
   ln -sfn "$PWD/deploy.sh" /usr/local/bin/auction
   install_timer
 
-  local domain
-  domain=$(setting SITE_DOMAIN)
+  if [ -n "$proxy" ]; then
+    quiet "檢查網站" wait_site 60 || die "遊戲已經啟動，但網站沒有正常回應。請把上面的訊息貼給 Claude。完整紀錄：$LOG"
+    say "安裝完成，遊戲已在這台主機的 80 埠等待 $proxy 轉送：https://$domain"
+    check_upstream
+    return
+  fi
   say "→ 等待 HTTPS 憑證（最多 2 分鐘）"
   if wait_site 120 >/dev/null; then
     say "安裝完成：https://$domain"
@@ -581,6 +638,7 @@ cmd_status() {
   esac
   docker compose ps -a --format 'table {{.Service}}\t{{.Status}}'
   if site_ok; then echo "網站：https://$(setting SITE_DOMAIN) 正常"; else echo "網站：https://$(setting SITE_DOMAIN) 沒有正常回應"; fi
+  if [ -n "$(setting UPSTREAM_PROXY)" ]; then check_upstream; fi
   newest=$(find backups -maxdepth 1 -name '*.dump' -printf '%T@ %p\n' | sort -rn | head -n 1 | cut -d' ' -f2-)
   if [ -z "$newest" ]; then
     echo "備份：還沒有"
