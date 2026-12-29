@@ -2,7 +2,7 @@
 # both through COMPOSE_FILE (see .env.prod.example), so the make targets work
 # unchanged. Needs Linux and Docker Compose 2.24.4 or later (!override).
 #
-#   browser -> caddy (80, 443) -> web (nginx, loopback only) -> server
+#   browser -> caddy (80, 443) -> web (nginx, no published port) -> server
 
 x-prod-env: &prod-env
   APP_ENV: prod # whatever .env says
@@ -18,7 +18,7 @@ services:
     network_mode: host
     environment:
       SITE_DOMAIN: ${SITE_DOMAIN:?set SITE_DOMAIN in .env}
-      WEB_PORT: ${WEB_PORT:-5173}
+      WEB_IP: &web-ip 172.30.254.2
     volumes:
       - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddydata:/data # certificates; losing them means requesting new ones
@@ -28,8 +28,12 @@ services:
     restart: unless-stopped
 
   web:
-    ports: !override
-      - "127.0.0.1:${WEB_PORT:-5173}:80"
+    # Caddy is on the host's network and reaches this address directly. Behind a
+    # published port every connection would also pass Docker's proxy process.
+    ports: !override []
+    networks:
+      default:
+        ipv4_address: *web-ip
     volumes:
       - ./docker/nginx-behind-proxy.conf:/etc/nginx/conf.d/behind-proxy.conf:ro
 
@@ -47,6 +51,13 @@ services:
     environment: *prod-env
   tools:
     environment: *prod-env
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.30.254.0/24 # inside TRUSTED_PROXIES
+          ip_range: 172.30.254.128/25 # all other containers, so that none takes web's address
 
 volumes:
   caddydata:
