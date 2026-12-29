@@ -26,6 +26,7 @@ const (
 	CodeUnbackedFrozen  = "f_unbacked_frozen_gold"
 	CodeSupplyMismatch  = "g_supply_ledger_mismatch"
 	CodeXPMismatch      = "h_xp_ledger_mismatch"
+	CodeWornItem        = "i_worn_item"
 )
 
 // Violation describes one broken invariant.
@@ -54,6 +55,7 @@ func (v Violation) String() string { return fmt.Sprintf("[%s] %s", v.Code, v.Mes
 //	g. every supply a player claimed has exactly one grant entry, and no other
 //	   supply entries exist
 //	h. every user's experience equals the gold they spent on won auctions
+//	i. only slaves wear equipment, each item in the slot of its type
 func CheckInvariants(ctx context.Context, pool *pgxpool.Pool) ([]Violation, error) {
 	var out []Violation
 	err := pgx.BeginTxFunc(ctx, pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
@@ -176,6 +178,14 @@ func check(ctx context.Context, q *db.Queries) ([]Violation, error) {
 	}
 	for _, r := range xps {
 		add(CodeXPMismatch, "user %d has %d experience but the ledger shows %d gold spent", r.UserID, r.Xp, r.LedgerSpent)
+	}
+
+	worn, err := q.InvWornViolations(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range worn {
+		add(CodeWornItem, "item %d (%s) is worn by item %d (%s) in slot %s", r.ItemID, r.ItemType, r.SlaveID, r.SlaveType, r.Slot)
 	}
 	return out, nil
 }

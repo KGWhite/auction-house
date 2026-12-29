@@ -60,6 +60,8 @@ func New(cfg config.Config, pool *pgxpool.Pool, svc *auction.Service, pub *notif
 	mux.HandleFunc("GET /api/me", s.getMe)
 	mux.HandleFunc("POST /api/me/password", s.changePassword)
 	mux.HandleFunc("POST /api/me/supply", s.claimSupply)
+	mux.HandleFunc("GET /api/me/roster", s.getRoster)
+	mux.HandleFunc("PUT /api/me/equipment/{id}", s.wearEquipment)
 	mux.HandleFunc("GET /api/me/inbox", s.getInbox)
 	mux.HandleFunc("GET /api/me/ledger", s.getLedger)
 	if cfg.IsDev() {

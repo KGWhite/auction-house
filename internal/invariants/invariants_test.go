@@ -350,3 +350,22 @@ func TestDetectsExperienceWithoutSpending(t *testing.T) {
 	}
 	requireOnly(t, codes(t, pool), invariants.CodeXPMismatch)
 }
+
+func TestDetectsItemWornInTheWrongPlace(t *testing.T) {
+	pool := testutil.Pool(t)
+	uid := testutil.NewUser(t, pool, 15, 0)
+	helmet := testutil.NewOwnedItem(t, pool, uid, "helmet", 5)
+	ring := testutil.NewOwnedItem(t, pool, uid, "ring", 5)
+	slave := testutil.NewOwnedItem(t, pool, uid, "slave", 5)
+	wear := func(item, slave int64, slot string) {
+		t.Helper()
+		if _, err := pool.Exec(context.Background(),
+			`INSERT INTO slave_equipment (item_id, slave_id, owner_id, slot) VALUES ($1, $2, $3, $4)`, item, slave, uid, slot); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wear(helmet, slave, "helmet")
+	requireOnly(t, codes(t, pool))
+	wear(ring, helmet, "ring") // worn by a helmet
+	requireOnly(t, codes(t, pool), invariants.CodeWornItem)
+}

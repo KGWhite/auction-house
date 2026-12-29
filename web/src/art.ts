@@ -12,10 +12,23 @@ export const ITEM_NAMES: Record<string, readonly string[]> = {
   amulet: ['骨製護符', '銀製護符', '秘法護符', '永恆聖物'],
 }
 
+/** The slaves of templates.go in the same order; the art files are named <kind>-<tier>.svg. */
+export const SLAVE_NAMES: Record<string, readonly string[]> = {
+  blade: ['見習劍鬥士', '雙劍鬥士', '赤焰劍豪', '不敗劍王'],
+  guard: ['見習盾鬥士', '重盾鬥士', '鐵壁衛士', '鋼鐵巨像'],
+  net: ['見習網鬥士', '三叉戟士', '疾影獵手', '海神之戟'],
+}
+
+const slaveFiles = import.meta.glob<string>('./assets/slaves/*.svg', { eager: true, import: 'default', query: '?url' })
 const files = import.meta.glob<string>('./assets/items/*.svg', { eager: true, import: 'default', query: '?url' })
 
 /** The picture for an item and its quality tier (1–4). An unknown item gets the plainest picture of its type. */
 export function itemArt(item: { name: string; type: string }): { src: string | undefined; tier: number } {
+  if (item.type === 'slave') {
+    const kind = Object.keys(SLAVE_NAMES).find((k) => SLAVE_NAMES[k].includes(item.name)) ?? 'blade'
+    const tier = Math.max(0, SLAVE_NAMES[kind].indexOf(item.name)) + 1
+    return { src: slaveFiles[`./assets/slaves/${kind}-${tier}.svg`], tier }
+  }
   const tier = Math.max(0, ITEM_NAMES[item.type]?.indexOf(item.name) ?? 0) + 1
   const type = ITEM_TYPES.includes(item.type) ? item.type : 'armor'
   return { src: files[`./assets/items/${type}-${tier}.svg`], tier }

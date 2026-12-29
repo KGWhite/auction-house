@@ -4,7 +4,7 @@ import type { Auction, AuctionChange, InboxItem, Me } from './types'
 
 const row = (over: Partial<Auction> = {}): Auction => ({
   id: 1,
-  item: { name: '短劍', type: 'weapon', level: 5 },
+  item: { name: '短劍', type: 'weapon', level: 5, stats: { attack: 1, defense: 0, agility: 0 } },
   level_bracket: 0,
   current_price: 1500,
   min_next_bid: 1575,
@@ -35,7 +35,7 @@ const item = (id: number, over: Partial<InboxItem> = {}): InboxItem => ({
   message: '',
   created_at: '2026-01-01T00:00:00Z',
   auction_id: id,
-  item: { id, name: `物品${id}`, type: 'ring', level: 5 },
+  item: { id, name: `物品${id}`, type: 'ring', level: 5, stats: { attack: 1, defense: 0, agility: 0 } },
   price_paid: 1000,
   ...over,
 })
@@ -68,6 +68,11 @@ describe('won notices', () => {
   it('reports only new items', () => {
     expect(noticesFromInbox(new Set([1]), [item(1)])).toEqual([])
     expect(noticesFromInbox(new Set([1]), [item(2), item(1)])).toMatchObject([{ kind: 'won', title: '得標！你買到「物品2」', text: '花費 1,000 金幣，已放入包裹' }])
+  })
+  it('leads to a slave that was won', () => {
+    const slave = item(2, { item: { ...item(2).item!, type: 'slave' } })
+    expect(noticesFromInbox(new Set(), [slave])).toMatchObject([{ slaveId: 2 }])
+    expect(noticesFromInbox(new Set(), [slave, item(1)])[0].slaveId).toBeUndefined()
   })
   it('combines several wins', () => {
     expect(noticesFromInbox(new Set(), [item(2), item(1)])).toMatchObject([{ title: '得標！你買到 2 件物品', text: '花費 2,000 金幣，已放入包裹' }])

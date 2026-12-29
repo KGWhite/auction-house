@@ -17,8 +17,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"auctionhouse/internal/gear"
 	"auctionhouse/internal/httpapi"
-	"auctionhouse/internal/item"
 )
 
 type bidKey struct{ auction, amount int64 }
@@ -247,7 +247,7 @@ func (p *player) play(ctx context.Context) {
 		for sleep(ctx, about(p.o.browse)) {
 			path := fmt.Sprintf("/api/auctions?bracket=%d&sort=price_asc", mrand.IntN(6))
 			if mrand.IntN(2) == 0 {
-				path = "/api/auctions?sort=ending&type=" + item.Types[mrand.IntN(len(item.Types))]
+				path = "/api/auctions?sort=ending&type=" + gear.Slots[mrand.IntN(len(gear.Slots))]
 			}
 			p.call(ctx, &p.list, "GET", path, "", nil)
 		}

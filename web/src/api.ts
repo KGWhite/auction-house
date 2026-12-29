@@ -1,4 +1,4 @@
-import type { Auction, BidResponse, Filters, InboxItem, Me, Session, User, Viewer } from './types'
+import type { Auction, BidResponse, Filters, InboxItem, Me, Roster, Session, User, Viewer } from './types'
 
 export class ApiError extends Error {
   status: number
@@ -96,6 +96,10 @@ export const api = {
   me: (viewer: Viewer) => request<Me>('/api/me', { viewer }),
   claimSupply: (viewer: Viewer) => request<{ amount: number }>('/api/me/supply', { method: 'POST', viewer }),
   inbox: (viewer: Viewer) => request<{ items: InboxItem[] }>('/api/me/inbox', { viewer }).then((r) => r.items),
+  roster: (viewer: Viewer) => request<Roster>('/api/me/roster', { viewer }),
+  /** Puts an item on a slave, or takes it off with null. Returns everything as it is afterwards; safe to repeat. */
+  wear: (viewer: Viewer, itemId: number, slaveId: number | null) =>
+    request<Roster>(`/api/me/equipment/${itemId}`, { method: 'PUT', viewer, body: { slave_id: slaveId } }),
   auctions: (viewer: Viewer | null, f: Filters) =>
     request<{ auctions: Auction[] }>(auctionsPath(f), { viewer }).then((r) => r.auctions),
   /**

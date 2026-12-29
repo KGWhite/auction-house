@@ -8,6 +8,7 @@ export interface Notice {
   title: string
   text: string
   newBracket?: number // reached with this level
+  slaveId?: number // the one slave that was won
 }
 
 const MAX_NOTICES = 4
@@ -56,7 +57,9 @@ export function noticesFromInbox(seen: ReadonlySet<number>, items: InboxItem[]):
   if (won.length === 0) return []
   const spent = formatGold(won.reduce((sum, it) => sum + (it.price_paid ?? 0), 0))
   const title = won.length === 1 ? `得標！你買到「${won[0].item?.name ?? '物品'}」` : `得標！你買到 ${won.length} 件物品`
-  return [{ id: `won-${won[0].id}`, kind: 'won', title, text: `花費 ${spent} 金幣，已放入包裹` }]
+  const only = won.length === 1 ? won[0].item : null
+  const slaveId = only?.type === 'slave' ? only.id : undefined
+  return [{ id: `won-${won[0].id}`, kind: 'won', title, text: `花費 ${spent} 金幣，已放入包裹`, slaveId }]
 }
 
 /** What a level-up brings, or nothing when the level has not risen. */

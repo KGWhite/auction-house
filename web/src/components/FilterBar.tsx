@@ -36,11 +36,15 @@ export function FilterBar({ filters, ownBracket, live, secondsSinceUpdate, onCha
         <span className="font-medium text-ink-soft">物品類型</span>
         <select className={selectClass} value={filters.type} onChange={(e) => onChange({ ...filters, type: e.target.value })}>
           <option value="">全部</option>
-          {ITEM_TYPES.map((t) => (
-            <option key={t} value={t}>
-              {itemTypeLabel(t)}
-            </option>
-          ))}
+          <option value="slave">奴隸</option>
+          <option value="equipment">所有裝備</option>
+          <optgroup label="裝備">
+            {ITEM_TYPES.map((t) => (
+              <option key={t} value={t}>
+                {itemTypeLabel(t)}
+              </option>
+            ))}
+          </optgroup>
         </select>
       </label>
 

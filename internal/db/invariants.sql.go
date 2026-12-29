@@ -489,6 +489,53 @@ func (q *Queries) InvUnbackedFrozen(ctx context.Context) ([]InvUnbackedFrozenRow
 	return items, nil
 }
 
+const invWornViolations = `-- name: InvWornViolations :many
+SELECT e.item_id, e.slave_id, e.slot, it.type AS item_type, st.type AS slave_type
+FROM slave_equipment e
+JOIN items i ON i.id = e.item_id
+JOIN item_templates it ON it.id = i.template_id
+JOIN items s ON s.id = e.slave_id
+JOIN item_templates st ON st.id = s.template_id
+WHERE it.type <> e.slot OR st.type <> 'slave'
+ORDER BY e.item_id
+`
+
+type InvWornViolationsRow struct {
+	ItemID    int64
+	SlaveID   int64
+	Slot      string
+	ItemType  string
+	SlaveType string
+}
+
+// Invariant (i): slaves wear equipment, in the slot of its type. The keys of
+// slave_equipment already guarantee the rest.
+func (q *Queries) InvWornViolations(ctx context.Context) ([]InvWornViolationsRow, error) {
+	rows, err := q.db.Query(ctx, invWornViolations)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []InvWornViolationsRow
+	for rows.Next() {
+		var i InvWornViolationsRow
+		if err := rows.Scan(
+			&i.ItemID,
+			&i.SlaveID,
+			&i.Slot,
+			&i.ItemType,
+			&i.SlaveType,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const invXPMismatches = `-- name: InvXPMismatches :many
 SELECT u.id AS user_id,
        u.xp,

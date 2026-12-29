@@ -1,6 +1,6 @@
 -- name: CreateItemTemplate :one
-INSERT INTO item_templates (name, type, base_value, min_level)
-VALUES ($1, $2, $3, $4)
+INSERT INTO item_templates (name, type, base_value, min_level, attack, defense, agility)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
 RETURNING *;
 
 -- name: CountItemTemplates :one

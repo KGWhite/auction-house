@@ -31,10 +31,11 @@ type Config struct {
 	SettleInterval  time.Duration
 	SettleBatchSize int
 
-	RefreshInterval time.Duration
-	ItemsPerBracket int
-	BracketMin      int
-	BracketMax      int
+	RefreshInterval  time.Duration
+	ItemsPerBracket  int
+	SlavesPerBracket int // of the ItemsPerBracket
+	BracketMin       int
+	BracketMax       int
 
 	SessionTTL    time.Duration
 	StartingLevel int   // level of a newly registered player
@@ -79,6 +80,7 @@ func Default() Config {
 		SettleBatchSize:     50,
 		RefreshInterval:     5 * time.Minute,
 		ItemsPerBracket:     8,
+		SlavesPerBracket:    2,
 		BracketMin:          0,
 		BracketMax:          5,
 		SessionTTL:          30 * 24 * time.Hour,
@@ -155,6 +157,7 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 	integer("SETTLE_BATCH_SIZE", &c.SettleBatchSize)
 	dur("REFRESH_INTERVAL", &c.RefreshInterval)
 	integer("ITEMS_PER_BRACKET", &c.ItemsPerBracket)
+	integer("SLAVES_PER_BRACKET", &c.SlavesPerBracket)
 	integer("BRACKET_MIN", &c.BracketMin)
 	integer("BRACKET_MAX", &c.BracketMax)
 	dur("SESSION_TTL", &c.SessionTTL)
@@ -198,8 +201,8 @@ func (c Config) Validate() error {
 		return fmt.Errorf("invalid configuration: need 0 < AUCTION_MIN_DURATION <= AUCTION_MAX_DURATION")
 	case c.SettleInterval <= 0 || c.SettleBatchSize <= 0 || c.RefreshInterval <= 0:
 		return fmt.Errorf("invalid configuration: SETTLE_INTERVAL, SETTLE_BATCH_SIZE and REFRESH_INTERVAL must be positive")
-	case c.ItemsPerBracket <= 0 || c.BracketMin < 0 || c.BracketMax < c.BracketMin:
-		return fmt.Errorf("invalid configuration: need ITEMS_PER_BRACKET>0 and 0<=BRACKET_MIN<=BRACKET_MAX")
+	case c.ItemsPerBracket <= 0 || c.SlavesPerBracket < 0 || c.BracketMin < 0 || c.BracketMax < c.BracketMin:
+		return fmt.Errorf("invalid configuration: need ITEMS_PER_BRACKET>0, SLAVES_PER_BRACKET>=0 and 0<=BRACKET_MIN<=BRACKET_MAX")
 	case c.SessionTTL < time.Minute || c.StartingLevel < 0 || c.StartingGold < 0:
 		return fmt.Errorf("invalid configuration: need SESSION_TTL>=1m, STARTING_LEVEL>=0 and STARTING_GOLD>=0")
 	case c.SupplyInterval < time.Second || c.SupplyGoldBase < 1 || c.SupplyGoldPerLevel < 0:

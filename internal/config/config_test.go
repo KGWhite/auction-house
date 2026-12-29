@@ -57,6 +57,7 @@ func TestLoadInvalid(t *testing.T) {
 		{"BAND_SHORT": "1s"},           // not above BAND_VERY_SHORT
 		{"AUCTION_MIN_DURATION": "1h"}, // min > max
 		{"ITEMS_PER_BRACKET": "0"},
+		{"SLAVES_PER_BRACKET": "-1"},
 		{"BRACKET_MIN": "3", "BRACKET_MAX": "2"},
 		{"SETTLE_INTERVAL": "nonsense"},
 		{"SESSION_TTL": "0s"},

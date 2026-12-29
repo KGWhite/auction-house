@@ -1,4 +1,4 @@
-import type { BidResponse, SortKey, TimeBand } from './types'
+import type { BidResponse, SortKey, Stats, TimeBand } from './types'
 import { ApiError, isOutcomeUnknown } from './api'
 import { formatGold } from './format'
 
@@ -14,6 +14,10 @@ export const ITEM_TYPE_LABELS: Record<string, string> = {
 }
 
 export const ITEM_TYPES = Object.keys(ITEM_TYPE_LABELS)
+
+export const STAT_LABELS: Record<keyof Stats, string> = { attack: '攻擊', defense: '防禦', agility: '敏捷' }
+
+export const STAT_KEYS = Object.keys(STAT_LABELS) as (keyof Stats)[]
 
 export const SORT_LABELS: Record<SortKey, string> = {
   ending: '結標時間（近→遠）',
@@ -40,7 +44,7 @@ export const TIME_BAND_STYLES: Record<TimeBand, string> = {
 }
 
 export function itemTypeLabel(type: string): string {
-  return ITEM_TYPE_LABELS[type] ?? type
+  return type === 'slave' ? '奴隸' : (ITEM_TYPE_LABELS[type] ?? type)
 }
 
 export function bracketLabel(bracket: number): string {
@@ -65,6 +69,10 @@ export function errorMessage(err: unknown): string {
       return '你只能對自己等級區間的拍賣出價'
     case 'auction_not_found':
       return '找不到這場拍賣'
+    case 'item_not_found':
+      return '找不到這件裝備'
+    case 'slave_not_found':
+      return '找不到這名奴隸'
     case 'unauthorized':
       return '請先登入'
     case 'invalid_credentials':

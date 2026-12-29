@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, api, auctionsPath, newIdempotencyKey } from './api'
 import { formatWait, parseAmount, secondsAgo } from './format'
+import { viewFromHash } from './view'
 import { bidAcceptedMessage, bidErrorMessage, bracketLabel, errorMessage } from './labels'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -59,7 +60,22 @@ describe('bid messages', () => {
   })
 })
 
+describe('views', () => {
+  it('reads the view from the URL', () => {
+    expect(['', '#auctions', '#slaves', '#inbox', '#nonsense', '#toString'].map(viewFromHash)).toEqual([
+      'auctions', 'auctions', 'slaves', 'inbox', 'auctions', 'auctions',
+    ])
+  })
+})
+
 describe('api client', () => {
+  it('takes equipment off with an explicit null', async () => {
+    const fetchMock = stubFetch(200, { slaves: [], equipment: [] })
+    await api.wear(dev(3), 9, null)
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/me/equipment/9')
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: 'PUT', body: '{"slave_id":null}' })
+  })
+
   it('builds the auction list query', () => {
     expect(auctionsPath({ bracket: 2, type: 'ring', sort: 'price_asc' })).toBe('/api/auctions?bracket=2&type=ring&sort=price_asc')
     expect(auctionsPath({ bracket: 'all', type: '', sort: 'ending' })).toBe('/api/auctions?sort=ending')

@@ -44,6 +44,9 @@ SELECT a.id,
        i.level       AS item_level,
        t.name        AS item_name,
        t.type        AS item_type,
+       t.attack,
+       t.defense,
+       t.agility,
        tb.name       AS top_bidder_name,
        (a.top_bidder_id IS NOT NULL AND a.top_bidder_id = sqlc.arg(viewer_id)::bigint)::boolean AS is_mine,
        EXISTS (SELECT 1 FROM bids b WHERE b.auction_id = a.id AND b.user_id = sqlc.arg(viewer_id)::bigint)::boolean AS i_have_bid,
@@ -54,7 +57,8 @@ JOIN item_templates t ON t.id = i.template_id
 LEFT JOIN users tb ON tb.id = a.top_bidder_id
 WHERE a.id = sqlc.arg(auction_id);
 
--- Filters: bracket < 0 means all brackets, item_type = '' means all types.
+-- Filters: bracket < 0 means all brackets, item_type = '' means all types and
+-- 'equipment' all but slaves.
 -- name: ListAuctionViews :many
 SELECT a.id,
        a.level_bracket,
@@ -66,6 +70,9 @@ SELECT a.id,
        i.level       AS item_level,
        t.name        AS item_name,
        t.type        AS item_type,
+       t.attack,
+       t.defense,
+       t.agility,
        tb.name       AS top_bidder_name,
        (a.top_bidder_id IS NOT NULL AND a.top_bidder_id = sqlc.arg(viewer_id)::bigint)::boolean AS is_mine,
        EXISTS (SELECT 1 FROM bids b WHERE b.auction_id = a.id AND b.user_id = sqlc.arg(viewer_id)::bigint)::boolean AS i_have_bid,
@@ -76,7 +83,9 @@ JOIN item_templates t ON t.id = i.template_id
 LEFT JOIN users tb ON tb.id = a.top_bidder_id
 WHERE a.status = 'active'
   AND (sqlc.arg(bracket)::int < 0 OR a.level_bracket = sqlc.arg(bracket)::int)
-  AND (sqlc.arg(item_type)::text = '' OR t.type = sqlc.arg(item_type)::text)
+  AND (sqlc.arg(item_type)::text = ''
+       OR t.type = sqlc.arg(item_type)::text
+       OR (sqlc.arg(item_type)::text = 'equipment' AND t.type <> 'slave'))
 ORDER BY
     CASE WHEN sqlc.arg(sort)::text = 'price_asc'  THEN a.current_price END ASC,
     CASE WHEN sqlc.arg(sort)::text = 'price_desc' THEN a.current_price END DESC,

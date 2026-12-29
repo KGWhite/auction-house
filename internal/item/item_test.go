@@ -10,6 +10,7 @@ import (
 	"auctionhouse/internal/auction"
 	"auctionhouse/internal/config"
 	"auctionhouse/internal/db"
+	"auctionhouse/internal/gear"
 	"auctionhouse/internal/item"
 	"auctionhouse/internal/testutil"
 )
@@ -26,11 +27,11 @@ func TestDefaultTemplates(t *testing.T) {
 	for _, tm := range tmpls {
 		types[tm.Type] = true
 		minL, maxL = min(minL, tm.MinLevel), max(maxL, tm.MinLevel)
-		if tm.BaseValue <= 0 || tm.Name == "" {
+		if tm.BaseValue <= 0 || tm.Name == "" || tm.Stats == (gear.Stats{}) {
 			t.Errorf("bad template %+v", tm)
 		}
 	}
-	for _, typ := range item.Types {
+	for _, typ := range append([]string{gear.TypeSlave}, gear.Slots...) {
 		if !types[typ] {
 			t.Errorf("type %s not covered", typ)
 		}
@@ -73,7 +74,7 @@ func TestRefreshCreatesRoundPerBracket(t *testing.T) {
 	}
 
 	rows, err := pool.Query(ctx, `
-		SELECT a.level_bracket, i.level, t.min_level, t.base_value, a.start_price, a.current_price,
+		SELECT a.level_bracket, t.type, i.level, t.min_level, t.base_value, a.start_price, a.current_price,
 		       a.status, a.top_bidder_id IS NULL,
 		       EXTRACT(EPOCH FROM (a.end_at - a.created_at)) * 1000
 		FROM auctions a JOIN items i ON i.id = a.item_id JOIN item_templates t ON t.id = i.template_id
@@ -83,16 +84,20 @@ func TestRefreshCreatesRoundPerBracket(t *testing.T) {
 	}
 	defer rows.Close()
 	perBracket := map[int]int{}
+	slaves := 0
 	for rows.Next() {
 		var bracket, level, minLevel int
 		var base, start, cur int64
-		var status string
+		var typ, status string
 		var noBidder bool
 		var durMs float64
-		if err := rows.Scan(&bracket, &level, &minLevel, &base, &start, &cur, &status, &noBidder, &durMs); err != nil {
+		if err := rows.Scan(&bracket, &typ, &level, &minLevel, &base, &start, &cur, &status, &noBidder, &durMs); err != nil {
 			t.Fatal(err)
 		}
 		perBracket[bracket]++
+		if typ == gear.TypeSlave {
+			slaves++
+		}
 		if auction.Bracket(level) != bracket {
 			t.Errorf("item level %d outside bracket %d", level, bracket)
 		}
@@ -112,6 +117,9 @@ func TestRefreshCreatesRoundPerBracket(t *testing.T) {
 	}
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
+	}
+	if want := (cfg.BracketMax - cfg.BracketMin + 1) * cfg.SlavesPerBracket; slaves != want {
+		t.Errorf("%d slaves, want %d", slaves, want)
 	}
 	for b := cfg.BracketMin; b <= cfg.BracketMax; b++ {
 		if perBracket[b] != cfg.ItemsPerBracket {
@@ -138,5 +146,22 @@ func TestRefreshDurationsAreSpread(t *testing.T) {
 	}
 	if maxD-minD < 5*60 { // 180 auctions spread over a 22 minute window
 		t.Fatalf("durations not spread: min=%vs max=%vs", minD, maxD)
+	}
+}
+
+// A shop that sells only one kind of thing still fills its rounds.
+func TestRefreshWithoutSlaveTemplates(t *testing.T) {
+	pool := testutil.Pool(t)
+	ctx := context.Background()
+	for _, typ := range []string{"weapon", gear.TypeSlave} {
+		if _, err := pool.Exec(ctx, `TRUNCATE item_templates CASCADE`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Exec(ctx, `INSERT INTO item_templates (name, type, base_value, min_level) VALUES ('only', $1, 100, 1)`, typ); err != nil {
+			t.Fatal(err)
+		}
+		if res, err := item.Refresh(ctx, pool, config.Default(), nil); err != nil || res.Auctions != 48 {
+			t.Fatalf("only %s: %+v err=%v", typ, res, err)
+		}
 	}
 }

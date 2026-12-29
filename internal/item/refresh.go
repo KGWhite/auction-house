@@ -11,6 +11,7 @@ import (
 	"auctionhouse/internal/auction"
 	"auctionhouse/internal/config"
 	"auctionhouse/internal/db"
+	"auctionhouse/internal/gear"
 )
 
 // Rand is the subset of math/rand/v2 used by the generator; tests inject a
@@ -37,7 +38,7 @@ type RefreshResult struct {
 }
 
 // Refresh creates one auction round in a single transaction: for every level
-// bracket in [BracketMin, BracketMax] it draws ItemsPerBracket templates whose
+// bracket in [BracketMin, BracketMax] it draws ItemsPerBracket templates, SlavesPerBracket of them slaves, whose
 // min_level fits the bracket, rolls an item level inside the bracket, prices
 // the item and gives the auction a random duration in
 // [AuctionMinDuration, AuctionMaxDuration]. End times are computed by the
@@ -107,6 +108,34 @@ func createRound(ctx context.Context, q *db.Queries, cfg config.Config, rng Rand
 	return res, nil
 }
 
+// drawTemplates takes n templates from a shuffled, non-empty list, the given
+// number of them slaves as long as the list has both kinds. A template is used
+// again only when there are fewer of its kind than wanted.
+func drawTemplates(tmpls []db.ItemTemplate, n, slaves int) []db.ItemTemplate {
+	var pools [2][]db.ItemTemplate // slaves, equipment
+	for _, t := range tmpls {
+		if t.Type == gear.TypeSlave {
+			pools[0] = append(pools[0], t)
+		} else {
+			pools[1] = append(pools[1], t)
+		}
+	}
+	slaves = min(slaves, n)
+	if len(pools[0]) == 0 {
+		slaves = 0
+	} else if len(pools[1]) == 0 {
+		slaves = n
+	}
+	out := make([]db.ItemTemplate, 0, n)
+	for i := range slaves {
+		out = append(out, pools[0][i%len(pools[0])])
+	}
+	for i := range n - slaves {
+		out = append(out, pools[1][i%len(pools[1])])
+	}
+	return out
+}
+
 func createBracketAuctions(ctx context.Context, q *db.Queries, cfg config.Config, rng Rand, roundID int64, bracket int) (int, error) {
 	lo, hi := auction.BracketLevelRange(bracket)
 	if lo < 1 {
@@ -120,13 +149,11 @@ func createBracketAuctions(ctx context.Context, q *db.Queries, cfg config.Config
 		return 0, nil
 	}
 	rng.Shuffle(len(tmpls), func(i, j int) { tmpls[i], tmpls[j] = tmpls[j], tmpls[i] })
+	draws := drawTemplates(tmpls, cfg.ItemsPerBracket, cfg.SlavesPerBracket)
 
 	spanMs := (cfg.AuctionMaxDuration - cfg.AuctionMinDuration).Milliseconds()
 	created := 0
-	for i := 0; i < cfg.ItemsPerBracket; i++ {
-		// Draw without replacement; reuse templates only when there are fewer
-		// eligible templates than items to create.
-		t := tmpls[i%len(tmpls)]
+	for _, t := range draws {
 		levelLo := max(lo, int(t.MinLevel))
 		level := levelLo + rng.IntN(hi-levelLo+1)
 

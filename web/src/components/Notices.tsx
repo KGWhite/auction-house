@@ -19,9 +19,10 @@ interface Props {
   notices: Notice[]
   onDismiss: (notice: Notice) => void
   onShowBracket: (bracket: number) => void
+  onShowSlave: (id: number) => void
 }
 
-export function Notices({ notices, onDismiss, onShowBracket }: Props) {
+export function Notices({ notices, onDismiss, ...show }: Props) {
   return (
     // Always rendered: screen readers only announce additions to a region they already know.
     <div
@@ -30,13 +31,13 @@ export function Notices({ notices, onDismiss, onShowBracket }: Props) {
       data-testid="notices"
     >
       {notices.map((n) => (
-        <NoticeCard key={n.id} notice={n} onDismiss={onDismiss} onShowBracket={onShowBracket} />
+        <NoticeCard key={n.id} notice={n} onDismiss={onDismiss} {...show} />
       ))}
     </div>
   )
 }
 
-function NoticeCard({ notice, onDismiss, onShowBracket }: { notice: Notice } & Omit<Props, 'notices'>) {
+function NoticeCard({ notice, onDismiss, onShowBracket, onShowSlave }: { notice: Notice } & Omit<Props, 'notices'>) {
   useEffect(() => {
     const id = setTimeout(() => onDismiss(notice), SHOW_MS)
     return () => clearTimeout(id)
@@ -48,7 +49,18 @@ function NoticeCard({ notice, onDismiss, onShowBracket }: { notice: Notice } & O
       <div className="min-w-0 flex-1">
         <div className="font-serif text-lg leading-snug break-words">{notice.title}</div>
         <div className="mt-0.5 break-words">{notice.text}</div>
-        {notice.kind === 'won' && (
+        {notice.slaveId !== undefined ? (
+          <button
+            type="button"
+            className="mt-1 cursor-pointer font-medium underline"
+            onClick={() => {
+              onShowSlave(notice.slaveId!)
+              onDismiss(notice)
+            }}
+          >
+            前往穿戴裝備
+          </button>
+        ) : notice.kind === 'won' && (
           <a href="#inbox" className="mt-1 inline-block font-medium underline" onClick={() => onDismiss(notice)}>
             查看包裹
           </a>

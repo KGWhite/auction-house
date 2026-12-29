@@ -5,11 +5,14 @@ import { AuctionTable } from './components/AuctionTable'
 import { AuthPanel } from './components/AuthPanel'
 import { FilterBar } from './components/FilterBar'
 import { InboxPanel } from './components/InboxPanel'
+import { Nav } from './components/Nav'
 import { Notices } from './components/Notices'
+import { SlavesPanel } from './components/SlavesPanel'
 import { StatusBar } from './components/StatusBar'
 import { secondsAgo } from './format'
 import { useLiveUpdates, withLatest } from './live'
 import { useNotices } from './notices'
+import { showView, useView } from './view'
 import type { Filters, Session, User, Viewer } from './types'
 
 // Only while the event stream is down.
@@ -28,6 +31,7 @@ export default function App() {
   const queryClient = useQueryClient()
   const [impersonatedId, setImpersonatedId] = useState<number | null>(null)
   const [filters, setFilters] = useState<Filters>({ bracket: 'all', type: '', sort: 'ending' })
+  const [slaveId, setSlaveId] = useState<number | null>(null)
 
   const sessionQuery = useQuery({
     queryKey: ['session'],
@@ -83,6 +87,22 @@ export default function App() {
     refetchInterval,
   })
 
+  const view = useView(viewer !== null)
+  const rosterQuery = useQuery({
+    queryKey: ['roster', viewer],
+    queryFn: () => api.roster(viewer!),
+    enabled: viewer !== null && view !== 'auctions',
+    refetchInterval,
+  })
+  const showSlave = (id: number) => {
+    setSlaveId(id)
+    showView('slaves')
+  }
+  const showAuctions = (type: string) => {
+    setFilters((f) => ({ ...f, type }))
+    showView('auctions')
+  }
+
   // Placeholder rows may still be another player's.
   const ownRows = auctionsQuery.isPlaceholderData ? undefined : auctionsQuery.data
   const { notices, onChanges, dismiss } = useNotices(viewer?.id, viewerName, ownRows, inboxQuery.data, meQuery.data)
@@ -122,6 +142,7 @@ export default function App() {
         onImpersonate={setImpersonatedId}
         onLogout={() => logout.mutate()}
       />
+      {viewer && <Nav view={view} inboxCount={meQuery.data?.inbox_count} />}
       <main className={`relative mx-auto max-w-6xl space-y-5 px-3 pb-10 sm:px-4 ${loggedOut ? '-mt-36 sm:-mt-64' : 'pt-5'}`}>
         {failed && (
           <div role="alert" className="slab border-l-4 border-pompeii px-4 py-3 text-sm font-medium text-pompeii">
@@ -129,11 +150,33 @@ export default function App() {
           </div>
         )}
         {loggedOut && <AuthPanel onLoggedIn={setPlayer} />}
-        <FilterBar filters={filters} ownBracket={viewer ? meQuery.data?.level_bracket : undefined} live={live} secondsSinceUpdate={updatedAgo} onChange={setFilters} />
-        <AuctionTable auctions={auctionsQuery.data ?? []} me={meQuery.data} viewer={viewer} />
-        {viewer && <InboxPanel items={inboxQuery.data ?? []} />}
+        {/* Kept while another view is open, so that a half typed bid survives. */}
+        <div className={view === 'auctions' ? 'space-y-5' : 'hidden'}>
+          <FilterBar filters={filters} ownBracket={viewer ? meQuery.data?.level_bracket : undefined} live={live} secondsSinceUpdate={updatedAgo} onChange={setFilters} />
+          <AuctionTable auctions={auctionsQuery.data ?? []} me={meQuery.data} viewer={viewer} />
+        </div>
+        {viewer && view === 'slaves' && (
+          <SlavesPanel
+            key={`${viewer.id}:${viewer.impersonated}`}
+            viewer={viewer}
+            roster={rosterQuery.data}
+            failed={rosterQuery.isError}
+            selectedId={slaveId}
+            onSelect={setSlaveId}
+            onShowAuctions={showAuctions}
+          />
+        )}
+        {viewer && view === 'inbox' && <InboxPanel items={inboxQuery.data ?? []} roster={rosterQuery.data} onShowSlave={showSlave} />}
       </main>
-      <Notices notices={notices} onDismiss={dismiss} onShowBracket={(bracket) => setFilters((f) => ({ ...f, bracket }))} />
+      <Notices
+        notices={notices}
+        onDismiss={dismiss}
+        onShowBracket={(bracket) => {
+          setFilters((f) => ({ ...f, bracket }))
+          showView('auctions')
+        }}
+        onShowSlave={showSlave}
+      />
     </div>
   )
 }
