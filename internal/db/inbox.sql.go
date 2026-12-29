@@ -51,6 +51,9 @@ SELECT ib.id,
        i.level AS item_level,
        t.name  AS item_name,
        t.type  AS item_type,
+       t.attack,
+       t.defense,
+       t.agility,
        a.current_price AS price_paid
 FROM inbox ib
 LEFT JOIN items i ON i.id = ib.item_id
@@ -69,6 +72,9 @@ type ListInboxRow struct {
 	ItemLevel *int32
 	ItemName  *string
 	ItemType  *string
+	Attack    *int32
+	Defense   *int32
+	Agility   *int32
 	PricePaid *int64
 }
 
@@ -90,6 +96,9 @@ func (q *Queries) ListInbox(ctx context.Context, userID int64) ([]ListInboxRow, 
 			&i.ItemLevel,
 			&i.ItemName,
 			&i.ItemType,
+			&i.Attack,
+			&i.Defense,
+			&i.Agility,
 			&i.PricePaid,
 		); err != nil {
 			return nil, err

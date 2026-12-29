@@ -4,7 +4,7 @@ import type { Auction, AuctionChange } from './types'
 
 const row = (id: number, over: Partial<Auction> = {}): Auction => ({
   id,
-  item: { name: '劍', type: 'weapon', level: 15 },
+  item: { name: '劍', type: 'weapon', level: 15, stats: { attack: 100, defense: 0, agility: 0 } },
   level_bracket: 1,
   current_price: 1000,
   min_next_bid: 1000,

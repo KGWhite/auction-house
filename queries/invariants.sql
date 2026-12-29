@@ -174,3 +174,15 @@ LEFT JOIN (
 ) l ON l.user_id = u.id
 WHERE u.xp <> COALESCE(l.spent, 0)
 ORDER BY u.id;
+
+-- Invariant (i): slaves wear equipment, in the slot of its type. The keys of
+-- slave_equipment already guarantee the rest.
+-- name: InvWornViolations :many
+SELECT e.item_id, e.slave_id, e.slot, it.type AS item_type, st.type AS slave_type
+FROM slave_equipment e
+JOIN items i ON i.id = e.item_id
+JOIN item_templates it ON it.id = i.template_id
+JOIN items s ON s.id = e.slave_id
+JOIN item_templates st ON st.id = s.template_id
+WHERE it.type <> e.slot OR st.type <> 'slave'
+ORDER BY e.item_id;

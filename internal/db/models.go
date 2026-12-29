@@ -68,6 +68,9 @@ type ItemTemplate struct {
 	Type      string
 	BaseValue int64
 	MinLevel  int32
+	Attack    int32
+	Defense   int32
+	Agility   int32
 }
 
 type Session struct {
@@ -75,6 +78,13 @@ type Session struct {
 	UserID    int64
 	CreatedAt time.Time
 	ExpiresAt time.Time
+}
+
+type SlaveEquipment struct {
+	ItemID  int64
+	SlaveID int64
+	OwnerID int64
+	Slot    string
 }
 
 type User struct {

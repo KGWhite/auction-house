@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"auctionhouse/internal/db"
+	"auctionhouse/internal/gear"
 )
 
 // Sort orders accepted by ListViews.
@@ -33,6 +34,7 @@ type ItemInfo struct {
 	Name  string
 	Type  string
 	Level int
+	Stats gear.Stats
 }
 
 // View is an auction as shown to one player. It deliberately has no end time:
@@ -52,7 +54,7 @@ type View struct {
 }
 
 // ListFilter selects auctions for ListViews. Bracket < 0 and an empty
-// ItemType mean "no filter".
+// ItemType mean "no filter"; the ItemType "equipment" means everything but slaves.
 type ListFilter struct {
 	Bracket  int
 	ItemType string
@@ -127,7 +129,7 @@ func (s *Service) newView(r db.GetAuctionViewRow) View {
 	hasBids := r.TopBidderID != nil
 	return View{
 		ID:            r.ID,
-		Item:          ItemInfo{Name: r.ItemName, Type: r.ItemType, Level: int(r.ItemLevel)},
+		Item:          ItemInfo{Name: r.ItemName, Type: r.ItemType, Level: int(r.ItemLevel), Stats: gear.ItemStats(r.Attack, r.Defense, r.Agility, r.ItemLevel)},
 		LevelBracket:  int(r.LevelBracket),
 		CurrentPrice:  r.CurrentPrice,
 		MinNextBid:    s.rules.MinNextBid(hasBids, r.StartPrice, r.CurrentPrice),

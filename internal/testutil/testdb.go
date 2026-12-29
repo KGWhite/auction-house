@@ -169,6 +169,23 @@ func NewUser(t testing.TB, p *pgxpool.Pool, level int, gold int64) int64 {
 	return id
 }
 
+// NewOwnedItem inserts an item of the given type and level that belongs to the
+// player, with 100 in every stat before its level counts.
+func NewOwnedItem(t testing.TB, p *pgxpool.Pool, owner int64, typ string, level int) int64 {
+	t.Helper()
+	var id int64
+	if err := p.QueryRow(context.Background(), `
+		WITH tmpl AS (
+			INSERT INTO item_templates (name, type, base_value, min_level, attack, defense, agility)
+			VALUES ($1, $2, 100, 1, 100, 100, 100) RETURNING id
+		)
+		INSERT INTO items (template_id, level, owner_id) SELECT id, $3, $4 FROM tmpl RETURNING id`,
+		fmt.Sprintf("test-%s-%d", typ, seq.Add(1)), typ, level, owner).Scan(&id); err != nil {
+		t.Fatalf("insert owned item: %v", err)
+	}
+	return id
+}
+
 // AuctionOpts configures NewAuction. Zero values pick sensible defaults.
 type AuctionOpts struct {
 	ItemLevel  int           // default 15

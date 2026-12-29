@@ -10,6 +10,7 @@ import (
 
 	"auctionhouse/internal/auction"
 	"auctionhouse/internal/db"
+	"auctionhouse/internal/gear"
 	"auctionhouse/internal/item"
 	"auctionhouse/internal/notify"
 	"auctionhouse/internal/supply"
@@ -96,18 +97,18 @@ func (s *Server) claimSupply(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"amount": amount})
 }
 
+type ownedItemJSON struct {
+	ID int64 `json:"id"`
+	itemJSON
+}
+
 type inboxJSON struct {
-	ID        int64     `json:"id"`
-	Message   string    `json:"message"`
-	CreatedAt time.Time `json:"created_at"`
-	AuctionID *int64    `json:"auction_id"`
-	Item      *struct {
-		ID    int64  `json:"id"`
-		Name  string `json:"name"`
-		Type  string `json:"type"`
-		Level int    `json:"level"`
-	} `json:"item"`
-	PricePaid *int64 `json:"price_paid"`
+	ID        int64          `json:"id"`
+	Message   string         `json:"message"`
+	CreatedAt time.Time      `json:"created_at"`
+	AuctionID *int64         `json:"auction_id"`
+	Item      *ownedItemJSON `json:"item"`
+	PricePaid *int64         `json:"price_paid"`
 }
 
 func (s *Server) getInbox(w http.ResponseWriter, r *http.Request) {
@@ -124,12 +125,10 @@ func (s *Server) getInbox(w http.ResponseWriter, r *http.Request) {
 	for _, row := range rows {
 		e := inboxJSON{ID: row.ID, Message: row.Message, CreatedAt: row.CreatedAt, AuctionID: row.AuctionID, PricePaid: row.PricePaid}
 		if row.ItemID != nil && row.ItemName != nil && row.ItemType != nil && row.ItemLevel != nil {
-			e.Item = &struct {
-				ID    int64  `json:"id"`
-				Name  string `json:"name"`
-				Type  string `json:"type"`
-				Level int    `json:"level"`
-			}{ID: *row.ItemID, Name: *row.ItemName, Type: *row.ItemType, Level: int(*row.ItemLevel)}
+			e.Item = &ownedItemJSON{ID: *row.ItemID, itemJSON: itemJSON{
+				Name: *row.ItemName, Type: *row.ItemType, Level: int(*row.ItemLevel),
+				Stats: gear.ItemStats(*row.Attack, *row.Defense, *row.Agility, *row.ItemLevel),
+			}}
 		}
 		out = append(out, e)
 	}

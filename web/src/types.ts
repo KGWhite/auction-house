@@ -1,8 +1,21 @@
 export type TimeBand = 'very_short' | 'short' | 'medium' | 'long' | 'very_long'
 
+export interface Stats {
+  attack: number
+  defense: number
+  agility: number
+}
+
+export interface Item {
+  name: string
+  type: string // an equipment slot or 'slave'
+  level: number
+  stats: Stats
+}
+
 export interface Auction {
   id: number
-  item: { name: string; type: string; level: number }
+  item: Item
   level_bracket: number
   current_price: number
   min_next_bid: number
@@ -50,8 +63,28 @@ export interface InboxItem {
   message: string
   created_at: string
   auction_id: number | null
-  item: { id: number; name: string; type: string; level: number } | null
+  item: (Item & { id: number }) | null
   price_paid: number | null
+}
+
+export interface Slave {
+  id: number
+  name: string
+  level: number
+  base: Stats
+  /** With the equipment it wears. */
+  total: Stats
+}
+
+export interface Equipment extends Item {
+  id: number
+  /** The slave that wears it. */
+  slave_id: number | null
+}
+
+export interface Roster {
+  slaves: Slave[]
+  equipment: Equipment[]
 }
 
 export interface BidResponse {
@@ -67,6 +100,6 @@ export type SortKey = 'ending' | 'price_asc' | 'price_desc' | 'level_desc'
 
 export interface Filters {
   bracket: number | 'all'
-  type: string // '' means all types
+  type: string // '' means all types, 'equipment' all but slaves
   sort: SortKey
 }

@@ -56,9 +56,9 @@ func (q *Queries) CreateItem(ctx context.Context, arg CreateItemParams) (Item, e
 }
 
 const createItemTemplate = `-- name: CreateItemTemplate :one
-INSERT INTO item_templates (name, type, base_value, min_level)
-VALUES ($1, $2, $3, $4)
-RETURNING id, name, type, base_value, min_level
+INSERT INTO item_templates (name, type, base_value, min_level, attack, defense, agility)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+RETURNING id, name, type, base_value, min_level, attack, defense, agility
 `
 
 type CreateItemTemplateParams struct {
@@ -66,6 +66,9 @@ type CreateItemTemplateParams struct {
 	Type      string
 	BaseValue int64
 	MinLevel  int32
+	Attack    int32
+	Defense   int32
+	Agility   int32
 }
 
 func (q *Queries) CreateItemTemplate(ctx context.Context, arg CreateItemTemplateParams) (ItemTemplate, error) {
@@ -74,6 +77,9 @@ func (q *Queries) CreateItemTemplate(ctx context.Context, arg CreateItemTemplate
 		arg.Type,
 		arg.BaseValue,
 		arg.MinLevel,
+		arg.Attack,
+		arg.Defense,
+		arg.Agility,
 	)
 	var i ItemTemplate
 	err := row.Scan(
@@ -82,6 +88,9 @@ func (q *Queries) CreateItemTemplate(ctx context.Context, arg CreateItemTemplate
 		&i.Type,
 		&i.BaseValue,
 		&i.MinLevel,
+		&i.Attack,
+		&i.Defense,
+		&i.Agility,
 	)
 	return i, err
 }
@@ -103,7 +112,7 @@ func (q *Queries) GetItem(ctx context.Context, id int64) (Item, error) {
 }
 
 const listTemplatesUpToLevel = `-- name: ListTemplatesUpToLevel :many
-SELECT id, name, type, base_value, min_level FROM item_templates WHERE min_level <= $1 ORDER BY id
+SELECT id, name, type, base_value, min_level, attack, defense, agility FROM item_templates WHERE min_level <= $1 ORDER BY id
 `
 
 // Templates whose min_level does not exceed the given level.
@@ -122,6 +131,9 @@ func (q *Queries) ListTemplatesUpToLevel(ctx context.Context, minLevel int32) ([
 			&i.Type,
 			&i.BaseValue,
 			&i.MinLevel,
+			&i.Attack,
+			&i.Defense,
+			&i.Agility,
 		); err != nil {
 			return nil, err
 		}

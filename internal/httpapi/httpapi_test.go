@@ -129,7 +129,7 @@ func TestAuctionResponseShapeAndNoEndTime(t *testing.T) {
 	if !reflect.DeepEqual(keys(single), wantKeys) {
 		t.Fatalf("keys %v, want %v", keys(single), wantKeys)
 	}
-	if itemKeys := keys(single["item"].(map[string]any)); !reflect.DeepEqual(itemKeys, []string{"level", "name", "type"}) {
+	if itemKeys := keys(single["item"].(map[string]any)); !reflect.DeepEqual(itemKeys, []string{"level", "name", "stats", "type"}) {
 		t.Fatalf("item keys %v", itemKeys)
 	}
 	if single["current_price"] != 1000.0 || single["min_next_bid"] != 1000.0 || single["has_bids"] != false ||

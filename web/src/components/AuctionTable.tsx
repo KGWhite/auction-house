@@ -5,6 +5,7 @@ import { formatGold, parseAmount } from '../format'
 import { TIME_BAND_LABELS, TIME_BAND_STYLES, bidAcceptedMessage, bidErrorMessage, bracketLabel, itemTypeLabel } from '../labels'
 import type { Auction, Me, Viewer } from '../types'
 import { ItemArt } from './ItemArt'
+import { StatLine } from './StatLine'
 
 interface TableProps {
   auctions: Auction[]
@@ -58,6 +59,7 @@ function AuctionRow({ auction: a, me, viewer }: { auction: Auction; me: Me | und
             <div className="text-xs text-ink-soft">
               {itemTypeLabel(a.item.type)} · {a.item.level} 級
             </div>
+            <StatLine stats={a.item.stats} />
           </div>
         </div>
       </td>

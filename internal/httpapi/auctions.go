@@ -9,7 +9,7 @@ import (
 	"strconv"
 
 	"auctionhouse/internal/auction"
-	"auctionhouse/internal/item"
+	"auctionhouse/internal/gear"
 )
 
 // auctionJSON is the public representation of an auction. It has no end time
@@ -29,15 +29,16 @@ type auctionJSON struct {
 }
 
 type itemJSON struct {
-	Name  string `json:"name"`
-	Type  string `json:"type"`
-	Level int    `json:"level"`
+	Name  string     `json:"name"`
+	Type  string     `json:"type"`
+	Level int        `json:"level"`
+	Stats gear.Stats `json:"stats"`
 }
 
 func toAuctionJSON(v auction.View) auctionJSON {
 	return auctionJSON{
 		ID:            v.ID,
-		Item:          itemJSON{Name: v.Item.Name, Type: v.Item.Type, Level: v.Item.Level},
+		Item:          itemJSON{Name: v.Item.Name, Type: v.Item.Type, Level: v.Item.Level, Stats: v.Item.Stats},
 		LevelBracket:  v.LevelBracket,
 		CurrentPrice:  v.CurrentPrice,
 		MinNextBid:    v.MinNextBid,
@@ -61,7 +62,7 @@ func (s *Server) listAuctions(w http.ResponseWriter, r *http.Request) {
 		}
 		f.Bracket = b
 	}
-	if f.ItemType != "" && !slices.Contains(item.Types, f.ItemType) {
+	if f.ItemType != "" && f.ItemType != "equipment" && f.ItemType != gear.TypeSlave && !slices.Contains(gear.Slots, f.ItemType) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "unknown item type")
 		return
 	}

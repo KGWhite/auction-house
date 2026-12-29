@@ -94,12 +94,6 @@ export function StatusBar({ entrance, player, viewer, me, devMode, users, impers
                     {me ? formatGold(me.gold_frozen) : '—'}
                   </dd>
                 </div>
-                <div className="flex items-baseline gap-1.5">
-                  <dt className="text-[#e6c99a]">包裹</dt>
-                  <dd className="text-base font-bold tabular-nums" data-testid="inbox-count">
-                    {me ? me.inbox_count : '—'}
-                  </dd>
-                </div>
               </dl>
             )}
           </div>

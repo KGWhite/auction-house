@@ -115,6 +115,10 @@
       inset 0 6px 8px rgb(0 0 0 / 0.35);
     background: var(--niche);
   }
+  /* A person stands on the ground of the arch instead of floating in it. */
+  .niche-figure {
+    @apply place-items-end overflow-hidden;
+  }
   .niche-1 {
     --niche: #4a2f22;
     --niche-edge: #9a6a45;

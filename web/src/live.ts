@@ -64,6 +64,7 @@ function receive(queryClient: QueryClient, viewer: Viewer | null, viewerName: st
       // Whatever happened before the stream opened has to be loaded.
       void queryClient.invalidateQueries({ queryKey: ['auctions'] })
       void queryClient.invalidateQueries({ queryKey: ['inbox'] })
+      void queryClient.invalidateQueries({ queryKey: ['roster'] })
       const { player_id } = data as { player_id: number | null }
       if (player_id !== (viewer?.id ?? null)) void queryClient.invalidateQueries({ queryKey: ['session'] })
       return
@@ -87,7 +88,10 @@ function receive(queryClient: QueryClient, viewer: Viewer | null, viewerName: st
       void queryClient.cancelQueries({ queryKey: key }).then(() => {
         const before = queryClient.getQueryData<Me>(key)
         queryClient.setQueryData(key, me)
-        if (before && before.inbox_count !== me.inbox_count) void queryClient.invalidateQueries({ queryKey: ['inbox', viewer] })
+        if (before && before.inbox_count !== me.inbox_count) {
+          void queryClient.invalidateQueries({ queryKey: ['inbox', viewer] })
+          void queryClient.invalidateQueries({ queryKey: ['roster', viewer] })
+        }
       })
       return
     }

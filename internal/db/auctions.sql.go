@@ -131,6 +131,9 @@ SELECT a.id,
        i.level       AS item_level,
        t.name        AS item_name,
        t.type        AS item_type,
+       t.attack,
+       t.defense,
+       t.agility,
        tb.name       AS top_bidder_name,
        (a.top_bidder_id IS NOT NULL AND a.top_bidder_id = $1::bigint)::boolean AS is_mine,
        EXISTS (SELECT 1 FROM bids b WHERE b.auction_id = a.id AND b.user_id = $1::bigint)::boolean AS i_have_bid,
@@ -158,6 +161,9 @@ type GetAuctionViewRow struct {
 	ItemLevel     int32
 	ItemName      string
 	ItemType      string
+	Attack        int32
+	Defense       int32
+	Agility       int32
 	TopBidderName *string
 	IsMine        bool
 	IHaveBid      bool
@@ -178,6 +184,9 @@ func (q *Queries) GetAuctionView(ctx context.Context, arg GetAuctionViewParams) 
 		&i.ItemLevel,
 		&i.ItemName,
 		&i.ItemType,
+		&i.Attack,
+		&i.Defense,
+		&i.Agility,
 		&i.TopBidderName,
 		&i.IsMine,
 		&i.IHaveBid,
@@ -256,6 +265,9 @@ SELECT a.id,
        i.level       AS item_level,
        t.name        AS item_name,
        t.type        AS item_type,
+       t.attack,
+       t.defense,
+       t.agility,
        tb.name       AS top_bidder_name,
        (a.top_bidder_id IS NOT NULL AND a.top_bidder_id = $1::bigint)::boolean AS is_mine,
        EXISTS (SELECT 1 FROM bids b WHERE b.auction_id = a.id AND b.user_id = $1::bigint)::boolean AS i_have_bid,
@@ -266,7 +278,9 @@ JOIN item_templates t ON t.id = i.template_id
 LEFT JOIN users tb ON tb.id = a.top_bidder_id
 WHERE a.status = 'active'
   AND ($2::int < 0 OR a.level_bracket = $2::int)
-  AND ($3::text = '' OR t.type = $3::text)
+  AND ($3::text = ''
+       OR t.type = $3::text
+       OR ($3::text = 'equipment' AND t.type <> 'slave'))
 ORDER BY
     CASE WHEN $4::text = 'price_asc'  THEN a.current_price END ASC,
     CASE WHEN $4::text = 'price_desc' THEN a.current_price END DESC,
@@ -294,13 +308,17 @@ type ListAuctionViewsRow struct {
 	ItemLevel     int32
 	ItemName      string
 	ItemType      string
+	Attack        int32
+	Defense       int32
+	Agility       int32
 	TopBidderName *string
 	IsMine        bool
 	IHaveBid      bool
 	RemainingMs   int64
 }
 
-// Filters: bracket < 0 means all brackets, item_type = ” means all types.
+// Filters: bracket < 0 means all brackets, item_type = ” means all types and
+// 'equipment' all but slaves.
 func (q *Queries) ListAuctionViews(ctx context.Context, arg ListAuctionViewsParams) ([]ListAuctionViewsRow, error) {
 	rows, err := q.db.Query(ctx, listAuctionViews,
 		arg.ViewerID,
@@ -326,6 +344,9 @@ func (q *Queries) ListAuctionViews(ctx context.Context, arg ListAuctionViewsPara
 			&i.ItemLevel,
 			&i.ItemName,
 			&i.ItemType,
+			&i.Attack,
+			&i.Defense,
+			&i.Agility,
 			&i.TopBidderName,
 			&i.IsMine,
 			&i.IHaveBid,
