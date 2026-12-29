@@ -105,9 +105,12 @@ export default function App() {
   const updatedAgo = auctionsQuery.dataUpdatedAt > 0 ? secondsAgo(auctionsQuery.dataUpdatedAt, now) : null
   const failed = sessionQuery.isError || (meQuery.isError && !sessionEnded) || auctionsQuery.isError || logout.isError
 
+  const loggedOut = sessionQuery.isSuccess && viewer === null
+
   return (
     <div className="min-h-screen">
       <StatusBar
+        entrance={loggedOut}
         player={player}
         viewer={viewer}
         me={viewer ? me : undefined}
@@ -118,13 +121,13 @@ export default function App() {
         onImpersonate={setImpersonatedId}
         onLogout={() => logout.mutate()}
       />
-      <main className="mx-auto max-w-6xl space-y-4 px-4 py-4">
+      <main className={`relative mx-auto max-w-6xl space-y-5 px-3 pb-10 sm:px-4 ${loggedOut ? '-mt-36 sm:-mt-64' : 'pt-5'}`}>
         {failed && (
-          <div role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700 ring-1 ring-red-200">
+          <div role="alert" className="slab border-l-4 border-pompeii px-4 py-3 text-sm font-medium text-pompeii">
             無法連線到伺服器，請稍後再試。
           </div>
         )}
-        {sessionQuery.isSuccess && viewer === null && <AuthPanel onLoggedIn={setPlayer} />}
+        {loggedOut && <AuthPanel onLoggedIn={setPlayer} />}
         <FilterBar filters={filters} live={live} secondsSinceUpdate={updatedAgo} onChange={setFilters} />
         <AuctionTable auctions={auctionsQuery.data ?? []} me={meQuery.data} viewer={viewer} />
         {viewer && <InboxPanel items={inboxQuery.data ?? []} />}

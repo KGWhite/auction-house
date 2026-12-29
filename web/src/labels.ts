@@ -32,11 +32,11 @@ export const TIME_BAND_LABELS: Record<TimeBand, string> = {
 
 /** Tailwind classes for the time band badge: red, yellow, then grey for the rest. */
 export const TIME_BAND_STYLES: Record<TimeBand, string> = {
-  very_short: 'bg-red-100 text-red-700 ring-red-200',
-  short: 'bg-yellow-100 text-yellow-800 ring-yellow-200',
-  medium: 'bg-slate-100 text-slate-600 ring-slate-200',
-  long: 'bg-slate-100 text-slate-600 ring-slate-200',
-  very_long: 'bg-slate-100 text-slate-600 ring-slate-200',
+  very_short: 'bg-pompeii text-white ring-pompeii-dark',
+  short: 'bg-[#f6d27a] text-[#5a3405] ring-[#c8922f]',
+  medium: 'bg-slab-dim text-ink-soft ring-edge',
+  long: 'bg-slab-dim text-ink-soft ring-edge',
+  very_long: 'bg-slab-dim text-ink-soft ring-edge',
 }
 
 export function itemTypeLabel(type: string): string {

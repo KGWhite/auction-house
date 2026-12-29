@@ -1,12 +1,16 @@
 import { useEffect } from 'react'
+import laurel from '../assets/laurel.svg'
+import swords from '../assets/swords.svg'
 import type { Notice } from '../notices'
 
 const SHOW_MS = 10_000
 
 const STYLES: Record<Notice['kind'], string> = {
-  outbid: 'bg-amber-50 text-amber-900 ring-amber-400',
-  won: 'bg-emerald-50 text-emerald-900 ring-emerald-500',
+  outbid: 'bg-[#fff1d6] text-[#5a2405] ring-ember',
+  won: 'bg-laurel text-[#fdf6e3] ring-gold',
 }
+
+const ICONS: Record<Notice['kind'], string> = { outbid: swords, won: laurel }
 
 interface Props {
   notices: Notice[]
@@ -35,9 +39,10 @@ function NoticeCard({ notice, onDismiss }: { notice: Notice; onDismiss: (notice:
   }, [notice, onDismiss])
 
   return (
-    <div className={`pointer-events-auto flex items-start gap-3 rounded-lg px-4 py-3 text-sm shadow-lg ring-2 ${STYLES[notice.kind]}`}>
+    <div className={`pointer-events-auto flex items-start gap-3 rounded-sm px-4 py-3 text-sm shadow-xl ring-2 ${STYLES[notice.kind]}`}>
+      <img src={ICONS[notice.kind]} alt="" className="size-12 shrink-0" />
       <div className="min-w-0 flex-1">
-        <div className="text-base font-semibold break-words">{notice.title}</div>
+        <div className="font-serif text-lg leading-snug break-words">{notice.title}</div>
         <div className="mt-0.5 break-words">{notice.text}</div>
         {notice.kind === 'won' && (
           <a href="#inbox" className="mt-1 inline-block font-medium underline" onClick={() => onDismiss(notice)}>
@@ -45,7 +50,7 @@ function NoticeCard({ notice, onDismiss }: { notice: Notice; onDismiss: (notice:
           </a>
         )}
       </div>
-      <button type="button" aria-label="關閉通知" className="-m-2 p-2 text-lg leading-none opacity-60 hover:opacity-100" onClick={() => onDismiss(notice)}>
+      <button type="button" aria-label="關閉通知" className="-m-2 cursor-pointer p-2 text-xl leading-none opacity-75 hover:opacity-100" onClick={() => onDismiss(notice)}>
         ×
       </button>
     </div>

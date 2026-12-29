@@ -1,10 +1,12 @@
 import { useState } from 'react'
 import type { Me, User, Viewer } from '../types'
+import coin from '../assets/coin.svg'
 import { formatGold } from '../format'
 import { PasswordDialog } from './PasswordDialog'
 import { SupplyButton } from './SupplyButton'
 
 interface Props {
+  entrance: boolean // nobody is logged in: leave room for the login form in front of the arena
   player: User | null
   viewer: Viewer | null
   me: Me | undefined
@@ -16,77 +18,90 @@ interface Props {
   onLogout: () => void
 }
 
-export function StatusBar({ player, viewer, me, devMode, users, impersonatedId, loggingOut, onImpersonate, onLogout }: Props) {
+export function StatusBar({ entrance, player, viewer, me, devMode, users, impersonatedId, loggingOut, onImpersonate, onLogout }: Props) {
   const [changingPassword, setChangingPassword] = useState(false)
   return (
-    <header className="border-b border-slate-200 bg-white shadow-sm">
-      <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-3 px-4 py-3">
-        <h1 className="text-xl font-bold tracking-wide">拍賣行</h1>
-
-        {devMode && (
-          <label className="flex items-center gap-2 text-sm">
-            <span className="rounded bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800 ring-1 ring-amber-200">
-              開發模式
-            </span>
-            <select
-              className="rounded border border-slate-300 bg-white px-2 py-1"
-              value={impersonatedId ?? ''}
-              onChange={(e) => onImpersonate(e.target.value === '' ? null : Number(e.target.value))}
-              aria-label="扮演玩家"
-            >
-              <option value="">不扮演玩家</option>
-              {users.map((u) => (
-                <option key={u.id} value={u.id}>
-                  {u.name}（{u.level} 級）
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-
-        {player && impersonatedId === null && (
-          <div className="flex items-center gap-3 text-sm">
-            <span data-testid="player-name">
-              <span className="font-semibold">{player.name}</span>（{player.level} 級）
-            </span>
-            <button type="button" className="text-indigo-600 hover:underline" onClick={() => setChangingPassword(true)}>
-              更改密碼
-            </button>
-            {changingPassword && <PasswordDialog playerName={player.name} onClose={() => setChangingPassword(false)} />}
-            <button
-              type="button"
-              className="text-indigo-600 hover:underline disabled:text-slate-400"
-              disabled={loggingOut}
-              onClick={onLogout}
-            >
-              登出
-            </button>
-          </div>
-        )}
-
-        {viewer && me && <SupplyButton key={`${viewer.id}:${viewer.impersonated}`} viewer={viewer} supply={me.supply} />}
-
-        <dl className="ml-auto flex flex-wrap items-center gap-x-6 gap-y-1 text-sm">
-          <div className="flex items-baseline gap-1.5">
-            <dt className="text-slate-500">可用金幣</dt>
-            <dd className="font-semibold tabular-nums text-emerald-700" data-testid="gold-available">
-              {me ? formatGold(me.gold_available) : '—'}
-            </dd>
-          </div>
-          <div className="flex items-baseline gap-1.5">
-            <dt className="text-slate-500">凍結金幣</dt>
-            <dd className="font-semibold tabular-nums text-sky-700" data-testid="gold-frozen">
-              {me ? formatGold(me.gold_frozen) : '—'}
-            </dd>
-          </div>
-          <div className="flex items-baseline gap-1.5">
-            <dt className="text-slate-500">包裹</dt>
-            <dd className="font-semibold tabular-nums" data-testid="inbox-count">
-              {me ? me.inbox_count : '—'}
-            </dd>
-          </div>
-        </dl>
+    <header>
+      <div
+        className={`arena flex justify-center ${entrance ? 'h-72 items-start pt-8 sm:h-[26rem] sm:pt-12' : 'h-28 items-center sm:h-44'}`}
+      >
+        <h1 className="tabula px-5 py-1.5 text-2xl tracking-[0.12em] sm:px-8 sm:py-2 sm:text-4xl">競技場拍賣行</h1>
       </div>
+      <div className="meander" />
+      {(!entrance || devMode) && (
+        <div className="on-dark bg-wine text-[#fdf0d8]">
+          <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-3 px-4 py-3">
+            {devMode && (
+              <label className="flex items-center gap-2 text-sm">
+                <span className="rounded-xs bg-gold px-2 py-0.5 text-xs font-bold text-ink">開發模式</span>
+                <select
+                  className="field px-2 py-1"
+                  value={impersonatedId ?? ''}
+                  onChange={(e) => onImpersonate(e.target.value === '' ? null : Number(e.target.value))}
+                  aria-label="扮演玩家"
+                >
+                  <option value="">不扮演玩家</option>
+                  {users.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.name}（{u.level} 級）
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+
+            {player && impersonatedId === null && (
+              <div className="flex items-center gap-3 text-sm">
+                <span data-testid="player-name">
+                  <span className="font-semibold">{player.name}</span>（{player.level} 級）
+                </span>
+                <button
+                  type="button"
+                  className="cursor-pointer text-gold underline-offset-4 hover:underline"
+                  onClick={() => setChangingPassword(true)}
+                >
+                  更改密碼
+                </button>
+                {changingPassword && <PasswordDialog playerName={player.name} onClose={() => setChangingPassword(false)} />}
+                <button
+                  type="button"
+                  className="cursor-pointer text-gold underline-offset-4 hover:underline disabled:opacity-50"
+                  disabled={loggingOut}
+                  onClick={onLogout}
+                >
+                  登出
+                </button>
+              </div>
+            )}
+
+            {viewer && me && <SupplyButton key={`${viewer.id}:${viewer.impersonated}`} viewer={viewer} supply={me.supply} />}
+
+            {!entrance && (
+              <dl className="flex w-full flex-wrap items-center justify-between gap-x-6 text-sm sm:ml-auto sm:w-auto">
+                <div className="flex items-baseline gap-1.5">
+                  <dt className="text-[#e6c99a]">可用金幣</dt>
+                  <dd className="flex items-center gap-1 text-base leading-none font-bold tabular-nums text-gold" data-testid="gold-available">
+                    <img src={coin} alt="" className="relative top-px size-4" />
+                    {me ? formatGold(me.gold_available) : '—'}
+                  </dd>
+                </div>
+                <div className="flex items-baseline gap-1.5">
+                  <dt className="text-[#e6c99a]">凍結金幣</dt>
+                  <dd className="text-base font-bold tabular-nums" data-testid="gold-frozen">
+                    {me ? formatGold(me.gold_frozen) : '—'}
+                  </dd>
+                </div>
+                <div className="flex items-baseline gap-1.5">
+                  <dt className="text-[#e6c99a]">包裹</dt>
+                  <dd className="text-base font-bold tabular-nums" data-testid="inbox-count">
+                    {me ? me.inbox_count : '—'}
+                  </dd>
+                </div>
+              </dl>
+            )}
+          </div>
+        </div>
+      )}
     </header>
   )
 }
