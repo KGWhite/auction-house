@@ -1,4 +1,4 @@
-import type { Auction, BidResponse, Filters, InboxItem, Me, Roster, Session, User, Viewer } from './types'
+import type { Auction, BidResponse, Dungeon, FightResult, Filters, InboxItem, Me, Roster, Session, User, Viewer } from './types'
 
 export class ApiError extends Error {
   status: number
@@ -79,9 +79,28 @@ export function isOutcomeUnknown(err: unknown): boolean {
   return !(err instanceof ApiError) || err.status < 400 || err.status >= 500
 }
 
-// Keys of bids without a definitive answer yet. Module state, so a retry still
-// finds its key after the table row was unmounted (e.g. by changing a filter).
-const unresolvedBidKeys = new Map<string, string>()
+// Keys of requests without a definitive answer yet. Module state, so a retry
+// still finds its key after the component that sent it was unmounted (e.g. by
+// changing a filter).
+const unresolvedKeys = new Map<string, string>()
+
+/**
+ * Repeating an action whose outcome is unknown (timeout, 5xx) reuses its
+ * Idempotency-Key, so the server replays the original result if it did go
+ * through. Once the server has accepted or rejected it, the next call is a new action.
+ */
+async function once<T>(action: string, send: (idempotencyKey: string) => Promise<T>): Promise<T> {
+  const key = unresolvedKeys.get(action) ?? newIdempotencyKey()
+  unresolvedKeys.set(action, key)
+  try {
+    const res = await send(key)
+    unresolvedKeys.delete(action)
+    return res
+  } catch (err) {
+    if (!isOutcomeUnknown(err)) unresolvedKeys.delete(action)
+    throw err
+  }
+}
 
 export const api = {
   session: () => request<Session>('/api/session'),
@@ -102,27 +121,15 @@ export const api = {
     request<Roster>(`/api/me/equipment/${itemId}`, { method: 'PUT', viewer, body: { slave_id: slaveId } }),
   auctions: (viewer: Viewer | null, f: Filters) =>
     request<{ auctions: Auction[] }>(auctionsPath(f), { viewer }).then((r) => r.auctions),
-  /**
-   * Repeating a bid whose outcome is unknown (timeout, 5xx) reuses its
-   * Idempotency-Key, so the server replays the original result if it did go
-   * through. Once the server has accepted or rejected it, the next call is a new bid.
-   */
-  placeBid: async (viewer: Viewer, auctionId: number, amount: number) => {
-    const bid = `${viewer.id}:${auctionId}:${amount}`
-    const idempotencyKey = unresolvedBidKeys.get(bid) ?? newIdempotencyKey()
-    unresolvedBidKeys.set(bid, idempotencyKey)
-    try {
-      const res = await request<BidResponse>(`/api/auctions/${auctionId}/bids`, {
-        method: 'POST',
-        viewer,
-        body: { amount },
-        idempotencyKey,
-      })
-      unresolvedBidKeys.delete(bid)
-      return res
-    } catch (err) {
-      if (!isOutcomeUnknown(err)) unresolvedBidKeys.delete(bid)
-      throw err
-    }
-  },
+  placeBid: (viewer: Viewer, auctionId: number, amount: number) =>
+    once(`bid:${viewer.id}:${auctionId}:${amount}`, (idempotencyKey) =>
+      request<BidResponse>(`/api/auctions/${auctionId}/bids`, { method: 'POST', viewer, body: { amount }, idempotencyKey }),
+    ),
+  dungeon: (viewer: Viewer) => request<Dungeon>('/api/me/dungeon', { viewer }),
+  takeStarter: (viewer: Viewer) => request<Dungeon>('/api/me/dungeon/starter', { method: 'POST', viewer }),
+  /** Sends the slaves, front to back, to the next floor. */
+  fight: (viewer: Viewer, floor: number, team: number[]) =>
+    once(`fight:${viewer.id}:${floor}:${team.join()}`, (idempotencyKey) =>
+      request<FightResult>('/api/me/dungeon/fights', { method: 'POST', viewer, body: { floor, team }, idempotencyKey }),
+    ),
 }

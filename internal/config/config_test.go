@@ -58,6 +58,9 @@ func TestLoadInvalid(t *testing.T) {
 		{"AUCTION_MIN_DURATION": "1h"}, // min > max
 		{"ITEMS_PER_BRACKET": "0"},
 		{"SLAVES_PER_BRACKET": "-1"},
+		{"DUNGEON_LOSSES_PER_DAY": "0"},
+		{"DUNGEON_TIME_ZONE": "Asia/Nowhere"},
+		{"DUNGEON_TIME_ZONE": "Local"},
 		{"BRACKET_MIN": "3", "BRACKET_MAX": "2"},
 		{"SETTLE_INTERVAL": "nonsense"},
 		{"SESSION_TTL": "0s"},

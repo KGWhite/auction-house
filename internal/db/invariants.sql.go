@@ -218,6 +218,51 @@ func (q *Queries) InvConservation(ctx context.Context) (InvConservationRow, erro
 	return i, err
 }
 
+const invDungeonMismatches = `-- name: InvDungeonMismatches :many
+SELECT u.id AS user_id,
+       COALESCE(p.floor, 0)::int  AS floor,
+       COALESCE(l.cnt, 0)::bigint AS ledger_count
+FROM users u
+LEFT JOIN dungeon_progress p ON p.user_id = u.id
+LEFT JOIN (
+    SELECT user_id, count(*) AS cnt, MIN(ref_id) AS first_ref, MAX(ref_id) AS last_ref
+    FROM gold_ledger
+    WHERE entry_type = 'grant' AND ref_type = 'dungeon'
+    GROUP BY user_id
+) l ON l.user_id = u.id
+WHERE COALESCE(p.floor, 0) <> COALESCE(l.cnt, 0)
+   OR (l.cnt > 0 AND (l.first_ref <> 1 OR l.last_ref <> p.floor))
+ORDER BY u.id
+`
+
+type InvDungeonMismatchesRow struct {
+	UserID      int64
+	Floor       int32
+	LedgerCount int64
+}
+
+// Invariant (j): the dungeon rewards of a player are those of floors 1..floor.
+// The entries are unique per floor, so the count and the range settle it.
+func (q *Queries) InvDungeonMismatches(ctx context.Context) ([]InvDungeonMismatchesRow, error) {
+	rows, err := q.db.Query(ctx, invDungeonMismatches)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []InvDungeonMismatchesRow
+	for rows.Next() {
+		var i InvDungeonMismatchesRow
+		if err := rows.Scan(&i.UserID, &i.Floor, &i.LedgerCount); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const invNegativeBalances = `-- name: InvNegativeBalances :many
 SELECT id AS user_id, gold_available, gold_frozen
 FROM users

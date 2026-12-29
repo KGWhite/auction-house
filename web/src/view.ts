@@ -1,9 +1,9 @@
 import { useSyncExternalStore } from 'react'
 
 /** The part of the page that is shown, kept in the URL so that the back button and reloading work. */
-export type View = 'auctions' | 'slaves' | 'inbox'
+export type View = 'auctions' | 'slaves' | 'dungeon' | 'inbox'
 
-export const VIEW_LABELS: Record<View, string> = { auctions: '拍賣場', slaves: '奴隸', inbox: '包裹' }
+export const VIEW_LABELS: Record<View, string> = { auctions: '拍賣場', slaves: '奴隸', dungeon: '地下城', inbox: '包裹' }
 
 export function viewFromHash(hash: string): View {
   const name = hash.replace(/^#/, '')

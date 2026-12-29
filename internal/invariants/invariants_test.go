@@ -369,3 +369,35 @@ func TestDetectsItemWornInTheWrongPlace(t *testing.T) {
 	wear(ring, helmet, "ring") // worn by a helmet
 	requireOnly(t, codes(t, pool), invariants.CodeWornItem)
 }
+
+func TestDetectsDungeonMismatch(t *testing.T) {
+	pool := testutil.Pool(t)
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := pool.Exec(context.Background(), sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reward := func(uid int64, floor int) {
+		t.Helper()
+		exec(`INSERT INTO gold_ledger (user_id, entry_type, delta_available, delta_frozen, ref_type, ref_id) VALUES ($1, 'grant', 100, 0, 'dungeon', $2)`, uid, floor)
+		exec(`UPDATE users SET gold_available = gold_available + 100 WHERE id = $1`, uid)
+	}
+	fine := testutil.NewUser(t, pool, 1, 0)
+	exec(`INSERT INTO dungeon_progress (user_id, floor) VALUES ($1, 2)`, fine)
+	reward(fine, 1)
+	reward(fine, 2)
+	requireOnly(t, codes(t, pool))
+
+	reward(testutil.NewUser(t, pool, 1, 0), 1) // never entered
+	unpaid := testutil.NewUser(t, pool, 1, 0)
+	exec(`INSERT INTO dungeon_progress (user_id, floor) VALUES ($1, 1)`, unpaid)
+	skipped := testutil.NewUser(t, pool, 1, 0)
+	exec(`INSERT INTO dungeon_progress (user_id, floor) VALUES ($1, 1)`, skipped)
+	reward(skipped, 2)
+	got := codes(t, pool)
+	requireOnly(t, got, invariants.CodeDungeonMismatch)
+	if got[invariants.CodeDungeonMismatch] != 3 {
+		t.Fatalf("got %v, want 3 dungeon violations", got)
+	}
+}
