@@ -27,6 +27,7 @@ const (
 	RefBid     = "bid"
 	RefAuction = "auction"
 	RefSupply  = "supply"
+	RefDungeon = "dungeon"
 )
 
 var (
@@ -53,6 +54,11 @@ func Grant(ctx context.Context, q *db.Queries, userID, amount, seq int64) error 
 // GrantSupply credits the player's claim-th supply to gold_available.
 func GrantSupply(ctx context.Context, q *db.Queries, userID, amount, claim int64) error {
 	return grant(ctx, q, userID, amount, RefSupply, claim)
+}
+
+// GrantDungeon credits the reward for beating a dungeon floor for the first time.
+func GrantDungeon(ctx context.Context, q *db.Queries, userID, amount, floor int64) error {
+	return grant(ctx, q, userID, amount, RefDungeon, floor)
 }
 
 func grant(ctx context.Context, q *db.Queries, userID, amount int64, refType string, refID int64) error {

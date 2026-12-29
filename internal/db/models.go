@@ -6,6 +6,8 @@ package db
 
 import (
 	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 type Auction struct {
@@ -33,6 +35,17 @@ type Bid struct {
 	Amount         int64
 	IdempotencyKey string
 	CreatedAt      time.Time
+}
+
+type DungeonProgress struct {
+	UserID        int64
+	Floor         int32
+	Losses        int32
+	LossDay       pgtype.Date
+	Team          []int64
+	StarterItemID *int64
+	LastKey       *string
+	LastResult    []byte
 }
 
 type GoldLedger struct {
