@@ -47,7 +47,7 @@ done
 
 echo "--- environment"
 docker version -f 'docker {{.Server.Version}} on {{.Server.Os}}/{{.Server.Arch}}'
-docker run --rm alpine:3.22 sh -c 'uname -sr; grep -m1 "model name" /proc/cpuinfo; echo "logical cpus: $(nproc)"; awk "/MemTotal/ {print \"memory: \" int(\$2/1024) \" MB\"}" /proc/meminfo'
+docker run --rm alpine:3.25 sh -c 'uname -sr; grep -m1 "model name" /proc/cpuinfo; echo "logical cpus: $(nproc)"; awk "/MemTotal/ {print \"memory: \" int(\$2/1024) \" MB\"}" /proc/meminfo'
 echo "increment: ${SMOKE_INCREMENT_PERCENT:-0}% / min ${SMOKE_INCREMENT_MIN:-10}"
 
 echo "--- k6"

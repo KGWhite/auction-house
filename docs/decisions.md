@@ -12,7 +12,7 @@
    正式執行的 server、worker、tools 映像以非 root 使用者（uid 10001）執行。
    nginx 提供建置後的前端並把 `/api` 代理到 `server`（以 Docker DNS 在請求時解析，不要求啟動順序）。
    `worker` 在尚未 seed（沒有任何物品模板）時不會建立空回合，避免白白用掉一個刷新間隔。
-1. **測試資料庫來源**：整合測試預設以 testcontainers-go 啟動 `postgres:16` 容器（`make test-tc`，
+1. **測試資料庫來源**：整合測試預設以 testcontainers-go 啟動 `postgres:19` 容器（`make test-tc`，
    經 Docker socket，已驗證通過）。`make test` / `make test-race` 則設定 `TEST_DATABASE_URL` 指向 compose 的
    PostgreSQL，每個測試套件在其上建立專屬的臨時資料庫並於結束時刪除，速度較快。兩種模式使用同一份遷移檔與同一份測試程式。
 2. **遷移檔同時被 goose CLI 與 Go 程式使用**：`migrations/embed.go` 以 `go:embed` 內嵌 SQL，

@@ -7,3 +7,4 @@ web/dist/
 k6/out/
 *.tsbuildinfo
 .local-dev/
+backups/
