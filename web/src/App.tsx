@@ -3,6 +3,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { ApiError, api } from './api'
 import { AuctionTable } from './components/AuctionTable'
 import { AuthPanel } from './components/AuthPanel'
+import { DungeonPanel } from './components/DungeonPanel'
 import { FilterBar } from './components/FilterBar'
 import { InboxPanel } from './components/InboxPanel'
 import { Nav } from './components/Nav'
@@ -91,8 +92,13 @@ export default function App() {
   const rosterQuery = useQuery({
     queryKey: ['roster', viewer],
     queryFn: () => api.roster(viewer!),
-    enabled: viewer !== null && view !== 'auctions',
+    enabled: viewer !== null && (view === 'slaves' || view === 'inbox'),
     refetchInterval,
+  })
+  const dungeonQuery = useQuery({
+    queryKey: ['dungeon', viewer],
+    queryFn: () => api.dungeon(viewer!),
+    enabled: viewer !== null && view === 'dungeon',
   })
   const showSlave = (id: number) => {
     setSlaveId(id)
@@ -163,6 +169,17 @@ export default function App() {
             failed={rosterQuery.isError}
             selectedId={slaveId}
             onSelect={setSlaveId}
+            onShowAuctions={showAuctions}
+          />
+        )}
+        {viewer && view === 'dungeon' && (
+          <DungeonPanel
+            key={`${viewer.id}:${viewer.impersonated}`}
+            viewer={viewer}
+            dungeon={dungeonQuery.data}
+            secondsSinceUpdate={secondsAgo(dungeonQuery.dataUpdatedAt, now)}
+            failed={dungeonQuery.isError}
+            onShowSlave={showSlave}
             onShowAuctions={showAuctions}
           />
         )}

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { ITEM_NAMES, SLAVE_NAMES, itemArt } from './art'
+import { ITEM_NAMES, REGIONS, SLAVE_NAMES, itemArt, monsterArt } from './art'
 import { ITEM_TYPES } from './labels'
 
 describe('item art', () => {
@@ -18,6 +18,12 @@ describe('item art', () => {
     expect(new Set(all.map((a) => a.src)).size).toBe(12)
     expect(itemArt({ name: '海神之戟', type: 'slave' }).tier).toBe(4)
     expect(itemArt({ name: '新的鬥士', type: 'slave' }).src).toBeTruthy()
+  })
+
+  it('has a monster and a boss for each region of the dungeon', () => {
+    const all = REGIONS.flatMap((_, i) => [monsterArt(`${i + 1}`), monsterArt(`${i + 1}-boss`)])
+    expect(all.every(Boolean)).toBe(true)
+    expect(new Set(all).size).toBe(12)
   })
 
   it('falls back for items it does not know', () => {

@@ -129,13 +129,8 @@ func (s *Server) placeBid(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	key := r.Header.Get("Idempotency-Key")
-	if key == "" {
-		writeError(w, http.StatusBadRequest, "missing_idempotency_key", "the Idempotency-Key header is required")
-		return
-	}
-	if len(key) > maxIdempotencyKeyLen {
-		writeError(w, http.StatusBadRequest, "invalid_request", "Idempotency-Key is too long")
+	key, ok := idempotencyKey(w, r)
+	if !ok {
 		return
 	}
 	var req bidRequest
@@ -191,6 +186,20 @@ func (s *Server) writeAuctionError(w http.ResponseWriter, err error) {
 	default:
 		s.internalError(w, err)
 	}
+}
+
+// idempotencyKey returns the required header, or writes an error and returns false.
+func idempotencyKey(w http.ResponseWriter, r *http.Request) (string, bool) {
+	key := r.Header.Get("Idempotency-Key")
+	if key == "" {
+		writeError(w, http.StatusBadRequest, "missing_idempotency_key", "the Idempotency-Key header is required")
+		return "", false
+	}
+	if len(key) > maxIdempotencyKeyLen {
+		writeError(w, http.StatusBadRequest, "invalid_request", "Idempotency-Key is too long")
+		return "", false
+	}
+	return key, true
 }
 
 func (s *Server) internalError(w http.ResponseWriter, err error) {

@@ -120,7 +120,7 @@ func Pool(t testing.TB) *pgxpool.Pool {
 		t.Fatalf("test database setup failed: %v", setupErr)
 	}
 	_, err := pool.Exec(context.Background(),
-		`TRUNCATE inbox, gold_ledger, bids, auctions, auction_rounds, items, item_templates, users RESTART IDENTITY CASCADE`)
+		`TRUNCATE dungeon_progress, inbox, gold_ledger, bids, auctions, auction_rounds, items, item_templates, users RESTART IDENTITY CASCADE`)
 	if err != nil {
 		t.Fatalf("truncate: %v", err)
 	}

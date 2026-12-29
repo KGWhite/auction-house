@@ -1,0 +1,154 @@
+package httpapi
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+
+	"auctionhouse/internal/dungeon"
+	"auctionhouse/internal/gear"
+	"auctionhouse/internal/notify"
+)
+
+type dungeonJSON struct {
+	Floor            int                `json:"floor"` // the highest beaten
+	Floors           int                `json:"floors"`
+	Next             *floorJSON         `json:"next"` // null at the top
+	TriesLeft        int                `json:"tries_left"`
+	TriesPerDay      int                `json:"tries_per_day"`
+	ResetSeconds     int64              `json:"reset_seconds"`
+	StarterAvailable bool               `json:"starter_available"`
+	Team             []int64            `json:"team"` // the last one, front to back
+	Slaves           []dungeonSlaveJSON `json:"slaves"`
+}
+
+type floorJSON struct {
+	Number   int           `json:"number"`
+	Region   string        `json:"region"`
+	Boss     bool          `json:"boss"`
+	Gold     int64         `json:"gold"`
+	Monsters []monsterJSON `json:"monsters"`
+}
+
+type monsterJSON struct {
+	Name  string     `json:"name"`
+	Art   string     `json:"art"`
+	Level int        `json:"level"`
+	Stats gear.Stats `json:"stats"`
+	HP    int        `json:"hp"`
+}
+
+type dungeonSlaveJSON struct {
+	ID    int64        `json:"id"`
+	Name  string       `json:"name"`
+	Level int          `json:"level"`
+	Kind  dungeon.Kind `json:"kind"`
+	Stats gear.Stats   `json:"stats"` // with equipment
+	HP    int          `json:"hp"`
+}
+
+func toDungeonJSON(st dungeon.State, rules dungeon.Rules) dungeonJSON {
+	out := dungeonJSON{
+		Floor: st.Floor, Floors: dungeon.Floors, TriesLeft: st.TriesLeft, TriesPerDay: rules.LossesPerDay, ResetSeconds: st.ResetSeconds,
+		StarterAvailable: !st.StarterTaken, Team: append([]int64{}, st.Team...), Slaves: make([]dungeonSlaveJSON, 0, len(st.Slaves)),
+	}
+	if st.Floor < dungeon.Floors {
+		f := dungeon.FloorAt(st.Floor + 1)
+		out.Next = &floorJSON{Number: f.Number, Region: f.Region, Boss: f.Boss, Gold: rules.Reward(f)}
+		for _, m := range f.Monsters {
+			out.Next.Monsters = append(out.Next.Monsters, monsterJSON{Name: m.Name, Art: m.Art, Level: m.Level, Stats: m.Stats, HP: dungeon.HP(m.Stats)})
+		}
+	}
+	for _, s := range st.Slaves {
+		out.Slaves = append(out.Slaves, dungeonSlaveJSON{ID: s.ID, Name: s.Name, Level: s.Level, Kind: s.Kind, Stats: s.Total, HP: dungeon.HP(s.Total)})
+	}
+	return out
+}
+
+func (s *Server) getDungeon(w http.ResponseWriter, r *http.Request) {
+	uid, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	s.writeDungeon(w, r, uid)
+}
+
+func (s *Server) writeDungeon(w http.ResponseWriter, r *http.Request, uid int64) {
+	rules := dungeon.RulesFromConfig(s.cfg)
+	st, err := dungeon.Load(r.Context(), s.queries, rules, uid)
+	if err != nil {
+		s.internalError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toDungeonJSON(st, rules))
+}
+
+// fightFloor sends a team to the player's next floor and answers with the
+// whole course of the fight.
+func (s *Server) fightFloor(w http.ResponseWriter, r *http.Request) {
+	uid, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	key, ok := idempotencyKey(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		Floor int     `json:"floor"`
+		Team  []int64 `json:"team"`
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10))
+	if err := dec.Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", `body must be {"floor": <integer>, "team": [<slave id>, ...]}`)
+		return
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		writeError(w, http.StatusBadRequest, "invalid_request", "unexpected data after the JSON body")
+		return
+	}
+
+	res, err := dungeon.Climb(r.Context(), s.pool, dungeon.RulesFromConfig(s.cfg), uid, req.Floor, req.Team, key)
+	switch {
+	case errors.Is(err, dungeon.ErrInvalidTeam):
+		writeError(w, http.StatusBadRequest, "invalid_team", "a team is 1 to 3 different slaves")
+	case errors.Is(err, dungeon.ErrSlaveNotFound):
+		writeError(w, http.StatusNotFound, "slave_not_found", "you do not own this slave")
+	case errors.Is(err, dungeon.ErrWrongFloor):
+		writeError(w, http.StatusConflict, "wrong_floor", "this is not your next floor")
+	case errors.Is(err, dungeon.ErrNoTriesLeft):
+		writeError(w, http.StatusConflict, "no_tries_left", "no tries left today")
+	case errors.Is(err, dungeon.ErrKeyReused):
+		writeError(w, http.StatusUnprocessableEntity, "idempotency_key_reused", "this Idempotency-Key was already used for a different fight")
+	case errors.Is(err, dungeon.ErrUserNotFound):
+		writeError(w, http.StatusUnauthorized, "unauthorized", "unknown player")
+	case err != nil:
+		s.internalError(w, err)
+	default:
+		if res.Won {
+			s.pub.Publish(notify.Change{Users: []int64{uid}})
+		}
+		writeJSON(w, http.StatusOK, res)
+	}
+}
+
+// takeStarter needs no Idempotency-Key: repeating it answers starter_taken.
+func (s *Server) takeStarter(w http.ResponseWriter, r *http.Request) {
+	uid, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	err := dungeon.TakeStarter(r.Context(), s.pool, dungeon.RulesFromConfig(s.cfg), uid)
+	switch {
+	case errors.Is(err, dungeon.ErrStarterTaken):
+		writeError(w, http.StatusConflict, "starter_taken", "you already got your free slave")
+	case errors.Is(err, dungeon.ErrUserNotFound):
+		writeError(w, http.StatusUnauthorized, "unauthorized", "unknown player")
+	case err != nil:
+		s.internalError(w, err)
+	default:
+		s.pub.Publish(notify.Change{Users: []int64{uid}})
+		s.writeDungeon(w, r, uid)
+	}
+}

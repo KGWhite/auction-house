@@ -27,6 +27,7 @@ const (
 	CodeSupplyMismatch  = "g_supply_ledger_mismatch"
 	CodeXPMismatch      = "h_xp_ledger_mismatch"
 	CodeWornItem        = "i_worn_item"
+	CodeDungeonMismatch = "j_dungeon_ledger_mismatch"
 )
 
 // Violation describes one broken invariant.
@@ -56,6 +57,8 @@ func (v Violation) String() string { return fmt.Sprintf("[%s] %s", v.Code, v.Mes
 //	   supply entries exist
 //	h. every user's experience equals the gold they spent on won auctions
 //	i. only slaves wear equipment, each item in the slot of its type
+//	j. every dungeon floor a player has beaten was rewarded exactly once, and no
+//	   other floor was
 func CheckInvariants(ctx context.Context, pool *pgxpool.Pool) ([]Violation, error) {
 	var out []Violation
 	err := pgx.BeginTxFunc(ctx, pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
@@ -186,6 +189,15 @@ func check(ctx context.Context, q *db.Queries) ([]Violation, error) {
 	}
 	for _, r := range worn {
 		add(CodeWornItem, "item %d (%s) is worn by item %d (%s) in slot %s", r.ItemID, r.ItemType, r.SlaveID, r.SlaveType, r.Slot)
+	}
+
+	floors, err := q.InvDungeonMismatches(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range floors {
+		add(CodeDungeonMismatch, "user %d has beaten %d dungeon floors but the ledger has %d floor rewards, or they are misnumbered",
+			r.UserID, r.Floor, r.LedgerCount)
 	}
 	return out, nil
 }

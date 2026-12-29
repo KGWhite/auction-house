@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	_ "time/tzdata" // the image has no time zone database
 )
 
 // Config holds every tunable of the system. All durations and thresholds come
@@ -50,6 +51,14 @@ type Config struct {
 	LevelXPBase     int64
 	LevelXPPerLevel int64
 
+	// Beating dungeon floor n for the first time pays DungeonGoldBase +
+	// DungeonGoldPerFloor*n gold, twice that for a boss. A player may lose
+	// DungeonLossesPerDay fights a day; days change at midnight in DungeonTimeZone.
+	DungeonGoldBase     int64
+	DungeonGoldPerFloor int64
+	DungeonLossesPerDay int
+	DungeonTimeZone     string
+
 	// TrustedProxies are the networks of our own reverse proxies. Only requests
 	// that come from them may name the client's address in X-Real-IP.
 	TrustedProxies []netip.Prefix
@@ -91,6 +100,10 @@ func Default() Config {
 		SupplyGoldPerLevel:  100,
 		LevelXPBase:         500,
 		LevelXPPerLevel:     250,
+		DungeonGoldBase:     100,
+		DungeonGoldPerFloor: 20,
+		DungeonLossesPerDay: 3,
+		DungeonTimeZone:     "Asia/Taipei",
 		RateLimitAPI:        50,
 		RateLimitAuth:       30,
 		RateLimitRegister:   5,
@@ -168,6 +181,10 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 	i64("SUPPLY_GOLD_PER_LEVEL", &c.SupplyGoldPerLevel)
 	i64("LEVEL_XP_BASE", &c.LevelXPBase)
 	i64("LEVEL_XP_PER_LEVEL", &c.LevelXPPerLevel)
+	i64("DUNGEON_GOLD_BASE", &c.DungeonGoldBase)
+	i64("DUNGEON_GOLD_PER_FLOOR", &c.DungeonGoldPerFloor)
+	integer("DUNGEON_LOSSES_PER_DAY", &c.DungeonLossesPerDay)
+	str("DUNGEON_TIME_ZONE", &c.DungeonTimeZone)
 	for _, v := range strings.FieldsFunc(getenv("TRUSTED_PROXIES"), func(r rune) bool { return r == ',' || r == ' ' }) {
 		p, err := netip.ParsePrefix(v)
 		if err != nil {
@@ -209,8 +226,14 @@ func (c Config) Validate() error {
 		return fmt.Errorf("invalid configuration: need SUPPLY_INTERVAL>=1s, SUPPLY_GOLD_BASE>=1 and SUPPLY_GOLD_PER_LEVEL>=0")
 	case c.LevelXPBase < 1 || c.LevelXPPerLevel < 0:
 		return fmt.Errorf("invalid configuration: need LEVEL_XP_BASE>=1 and LEVEL_XP_PER_LEVEL>=0")
+	case c.DungeonGoldBase < 1 || c.DungeonGoldPerFloor < 0 || c.DungeonLossesPerDay < 1:
+		return fmt.Errorf("invalid configuration: need DUNGEON_GOLD_BASE>=1, DUNGEON_GOLD_PER_FLOOR>=0 and DUNGEON_LOSSES_PER_DAY>=1")
 	case c.RateLimitAPI < 0 || c.RateLimitAuth < 0 || c.RateLimitRegister < 0 || c.LivePerIP < 0:
 		return fmt.Errorf("invalid configuration: RATE_LIMIT_* and LIVE_PER_IP must not be negative")
+	}
+	// "Local" would be the server's own zone, which PostgreSQL does not know.
+	if _, err := time.LoadLocation(c.DungeonTimeZone); err != nil || c.DungeonTimeZone == "Local" {
+		return fmt.Errorf("invalid configuration: DUNGEON_TIME_ZONE must be a name such as Asia/Taipei")
 	}
 	return nil
 }

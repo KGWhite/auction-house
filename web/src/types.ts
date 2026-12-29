@@ -87,6 +87,72 @@ export interface Roster {
   equipment: Equipment[]
 }
 
+/** The fighting style of a slave. */
+export type SlaveKind = 'blade' | 'guard' | 'net'
+
+export interface DungeonSlave {
+  id: number
+  name: string
+  level: number
+  kind: SlaveKind
+  /** With the equipment it wears. */
+  stats: Stats
+  hp: number
+}
+
+export interface Monster {
+  name: string
+  art: string
+  level: number
+  stats: Stats
+  hp: number
+}
+
+export interface Dungeon {
+  /** The highest floor beaten so far. */
+  floor: number
+  floors: number
+  /** Null at the top. */
+  next: { number: number; region: string; boss: boolean; gold: number; monsters: Monster[] } | null
+  tries_left: number
+  tries_per_day: number
+  reset_seconds: number
+  starter_available: boolean
+  /** The slaves of the last fight, front to back. */
+  team: number[]
+  slaves: DungeonSlave[]
+}
+
+/** One attack. Fighters are numbered through both sides: the team first, then the monsters. */
+export interface Strike {
+  round: number
+  by: number
+  at: number
+  again?: boolean
+  dodged?: boolean
+  netted?: boolean
+  damage: number
+  hp_left: number
+}
+
+export interface Combatant {
+  slave_id?: number
+  name: string
+  art?: string
+  level: number
+  stats: Stats
+  hp: number
+}
+
+export interface FightResult {
+  floor: number
+  won: boolean
+  gold: number
+  team: Combatant[]
+  monsters: Combatant[]
+  strikes: Strike[]
+}
+
 export interface BidResponse {
   bid_id: number
   auction_id: number

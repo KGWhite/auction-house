@@ -31,6 +31,10 @@ x-app-env: &app-env
   SUPPLY_GOLD_PER_LEVEL: ${SUPPLY_GOLD_PER_LEVEL:-100}
   LEVEL_XP_BASE: ${LEVEL_XP_BASE:-500}
   LEVEL_XP_PER_LEVEL: ${LEVEL_XP_PER_LEVEL:-250}
+  DUNGEON_GOLD_BASE: ${DUNGEON_GOLD_BASE:-100}
+  DUNGEON_GOLD_PER_FLOOR: ${DUNGEON_GOLD_PER_FLOOR:-20}
+  DUNGEON_LOSSES_PER_DAY: ${DUNGEON_LOSSES_PER_DAY:-3}
+  DUNGEON_TIME_ZONE: ${DUNGEON_TIME_ZONE:-Asia/Taipei}
   # nginx reaches the server from the compose network. The API port is published
   # on the loopback interface only, so no outside client can pose as a proxy.
   TRUSTED_PROXIES: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7

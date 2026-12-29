@@ -16,33 +16,41 @@ import (
 	"auctionhouse/migrations"
 )
 
-// A database from before slaves existed ends up with the same templates as a
-// new one, and items that players already own get stats and can be worn.
-func TestSlaveMigrationOfExistingData(t *testing.T) {
+// migrationDB creates an empty database and the means to migrate it step by step.
+func migrationDB(t *testing.T, name string) (*pgxpool.Pool, *goose.Provider) {
+	t.Helper()
 	ctx := context.Background()
 	admin := testutil.Pool(t)
-	if _, err := admin.Exec(ctx, `CREATE DATABASE slave_migration_test`); err != nil {
+	if _, err := admin.Exec(ctx, "CREATE DATABASE "+name); err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _, _ = admin.Exec(ctx, `DROP DATABASE slave_migration_test WITH (FORCE)`) }()
+	t.Cleanup(func() { _, _ = admin.Exec(ctx, "DROP DATABASE "+name+" WITH (FORCE)") })
 	cfg, err := pgxpool.ParseConfig(testutil.DSN())
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg.ConnConfig.Database = "slave_migration_test"
+	cfg.ConnConfig.Database = name
 	// Statements cached before a migration would not match the changed tables.
 	cfg.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeExec
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer pool.Close()
+	t.Cleanup(pool.Close)
 	sqlDB := stdlib.OpenDBFromPool(pool)
-	defer func() { _ = sqlDB.Close() }()
+	t.Cleanup(func() { _ = sqlDB.Close() })
 	provider, err := goose.NewProvider(goose.DialectPostgres, sqlDB, migrations.FS)
 	if err != nil {
 		t.Fatal(err)
 	}
+	return pool, provider
+}
+
+// A database from before slaves existed ends up with the same templates as a
+// new one, and items that players already own get stats and can be worn.
+func TestSlaveMigrationOfExistingData(t *testing.T) {
+	ctx := context.Background()
+	pool, provider := migrationDB(t, "slave_migration_test")
 	must := func(_ any, err error) {
 		t.Helper()
 		if err != nil {
@@ -88,7 +96,7 @@ func TestSlaveMigrationOfExistingData(t *testing.T) {
 		}
 	}
 
-	must(provider.Up(ctx))
+	must(provider.UpTo(ctx, 6))
 	check()
 	must(pool.Exec(ctx, `INSERT INTO items (template_id, level, owner_id) SELECT id, 20, 1 FROM item_templates WHERE name = '見習劍鬥士'`))
 	const swordID, slaveID = 1, 33
@@ -102,8 +110,8 @@ func TestSlaveMigrationOfExistingData(t *testing.T) {
 	}
 
 	// Rolling back keeps the slaves that players have paid for.
-	must(provider.Down(ctx))
-	must(provider.Up(ctx))
+	must(provider.DownTo(ctx, 5))
+	must(provider.UpTo(ctx, 6))
 	check()
 	var owned int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM items WHERE owner_id = 1`).Scan(&owned); err != nil || owned != 33 {
