@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { formatGold } from './format'
-import type { Auction, AuctionChange, InboxItem } from './types'
+import type { Auction, AuctionChange, InboxItem, Me } from './types'
 
 export interface Notice {
   id: string // a newer notice about the same thing replaces the older one
-  kind: 'outbid' | 'won'
+  kind: 'outbid' | 'won' | 'level'
   title: string
   text: string
+  newBracket?: number // reached with this level
 }
 
 const MAX_NOTICES = 4
@@ -58,14 +59,36 @@ export function noticesFromInbox(seen: ReadonlySet<number>, items: InboxItem[]):
   return [{ id: `won-${won[0].id}`, kind: 'won', title, text: `花費 ${spent} 金幣，已放入包裹` }]
 }
 
+/** What a level-up brings, or nothing when the level has not risen. */
+export function noticesFromLevel(before: Me, after: Me): Notice[] {
+  if (after.level <= before.level) return []
+  const supply = `每次補給提高到 ${formatGold(after.supply.amount)} 金幣`
+  return [
+    {
+      id: 'level',
+      kind: 'level',
+      title: `升到 ${after.level} 級！`,
+      text: after.xp.needed === null ? `${supply}，你已達最高等級` : supply,
+      newBracket: after.level_bracket > before.level_bracket ? after.level_bracket : undefined,
+    },
+  ]
+}
+
 /**
- * Notices about lost leads and won auctions. `rows` and `inbox` must belong to
- * the viewer; pass undefined while they are loading.
+ * Notices about lost leads, won auctions and level-ups. `rows`, `inbox` and `me`
+ * must belong to the viewer; pass undefined while they are loading.
  */
-export function useNotices(viewerId: number | undefined, viewerName: string | null, rows: Auction[] | undefined, inbox: InboxItem[] | undefined) {
+export function useNotices(
+  viewerId: number | undefined,
+  viewerName: string | null,
+  rows: Auction[] | undefined,
+  inbox: InboxItem[] | undefined,
+  me: Me | undefined,
+) {
   const [notices, setNotices] = useState<Notice[]>([])
   const leads = useRef<Leads>(new Map())
   const seen = useRef<Set<number> | null>(null)
+  const lastMe = useRef<Me | null>(null)
 
   const add = useCallback((added: Notice[]) => {
     if (added.length === 0) return
@@ -77,6 +100,7 @@ export function useNotices(viewerId: number | undefined, viewerName: string | nu
   useEffect(() => {
     leads.current = new Map()
     seen.current = null
+    lastMe.current = null
     setNotices([])
   }, [viewerId])
 
@@ -94,6 +118,12 @@ export function useNotices(viewerId: number | undefined, viewerName: string | nu
     if (seen.current) add(noticesFromInbox(seen.current, inbox))
     seen.current = new Set(inbox.map((it) => it.id))
   }, [viewerId, inbox, add])
+
+  useEffect(() => {
+    if (viewerId === undefined || !me) return
+    if (lastMe.current) add(noticesFromLevel(lastMe.current, me))
+    lastMe.current = me
+  }, [viewerId, me, add])
 
   const onChanges = useCallback(
     (changes: AuctionChange[]) => add(noticesFromChanges(leads.current, changes, viewerName)),

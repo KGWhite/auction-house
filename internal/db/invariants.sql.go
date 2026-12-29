@@ -488,3 +488,45 @@ func (q *Queries) InvUnbackedFrozen(ctx context.Context) ([]InvUnbackedFrozenRow
 	}
 	return items, nil
 }
+
+const invXPMismatches = `-- name: InvXPMismatches :many
+SELECT u.id AS user_id,
+       u.xp,
+       COALESCE(l.spent, 0)::bigint AS ledger_spent
+FROM users u
+LEFT JOIN (
+    SELECT user_id, SUM(-delta_frozen) AS spent
+    FROM gold_ledger
+    WHERE entry_type = 'spend'
+    GROUP BY user_id
+) l ON l.user_id = u.id
+WHERE u.xp <> COALESCE(l.spent, 0)
+ORDER BY u.id
+`
+
+type InvXPMismatchesRow struct {
+	UserID      int64
+	Xp          int64
+	LedgerSpent int64
+}
+
+// Invariant (h): a player's experience is exactly the gold they have spent.
+func (q *Queries) InvXPMismatches(ctx context.Context) ([]InvXPMismatchesRow, error) {
+	rows, err := q.db.Query(ctx, invXPMismatches)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []InvXPMismatchesRow
+	for rows.Next() {
+		var i InvXPMismatchesRow
+		if err := rows.Scan(&i.UserID, &i.Xp, &i.LedgerSpent); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

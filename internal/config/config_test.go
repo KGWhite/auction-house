@@ -64,6 +64,8 @@ func TestLoadInvalid(t *testing.T) {
 		{"SUPPLY_INTERVAL": "0s"},
 		{"SUPPLY_GOLD_BASE": "0"},
 		{"SUPPLY_GOLD_PER_LEVEL": "-1"},
+		{"LEVEL_XP_BASE": "0"},
+		{"LEVEL_XP_PER_LEVEL": "-1"},
 		{"TRUSTED_PROXIES": "10.0.0.0/8,proxy"},
 		{"RATE_LIMIT_AUTH": "-1"},
 	}

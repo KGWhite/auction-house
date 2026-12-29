@@ -6,7 +6,10 @@ import { ItemArt } from './ItemArt'
 export function InboxPanel({ items }: { items: InboxItem[] }) {
   return (
     <section id="inbox" className="slab scroll-mt-4">
-      <h2 className="bg-wine px-4 py-2.5 font-serif text-lg text-[#ffe6ae]">包裹</h2>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 bg-wine px-4 py-2.5">
+        <h2 className="font-serif text-lg text-[#ffe6ae]">包裹</h2>
+        <p className="text-xs text-[#e6c99a]">得標花費 1 金幣，獲得 1 經驗</p>
+      </div>
       {items.length === 0 ? (
         <p className="px-4 py-8 text-center text-sm text-ink-soft">目前沒有物品，去拍賣行得標吧！</p>
       ) : (

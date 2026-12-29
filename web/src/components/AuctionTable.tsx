@@ -161,7 +161,8 @@ function BidCell({ auction: a, me, viewer }: { auction: Auction; me: Me | undefi
     bid.mutate(amount)
   }
 
-  const wrongBracket = me !== undefined && me.level_bracket !== a.level_bracket
+  // After levelling up into the next bracket, auctions already joined stay open to the player.
+  const wrongBracket = me !== undefined && me.level_bracket !== a.level_bracket && !a.i_have_bid
   const disabledReason = viewer === null ? '請先登入' : wrongBracket ? `僅限 ${bracketLabel(a.level_bracket)} 的玩家` : null
   // A success message must not outlive the lead it reports.
   const outdated = feedback?.amount !== undefined && a.current_price > feedback.amount

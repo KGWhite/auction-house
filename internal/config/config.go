@@ -45,6 +45,10 @@ type Config struct {
 	SupplyGoldBase     int64
 	SupplyGoldPerLevel int64
 
+	// Getting from level n to n+1 takes LevelXPBase + LevelXPPerLevel*n experience.
+	LevelXPBase     int64
+	LevelXPPerLevel int64
+
 	// TrustedProxies are the networks of our own reverse proxies. Only requests
 	// that come from them may name the client's address in X-Real-IP.
 	TrustedProxies []netip.Prefix
@@ -83,6 +87,8 @@ func Default() Config {
 		SupplyInterval:      4 * time.Hour,
 		SupplyGoldBase:      500,
 		SupplyGoldPerLevel:  100,
+		LevelXPBase:         500,
+		LevelXPPerLevel:     250,
 		RateLimitAPI:        50,
 		RateLimitAuth:       30,
 		RateLimitRegister:   5,
@@ -157,6 +163,8 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 	dur("SUPPLY_INTERVAL", &c.SupplyInterval)
 	i64("SUPPLY_GOLD_BASE", &c.SupplyGoldBase)
 	i64("SUPPLY_GOLD_PER_LEVEL", &c.SupplyGoldPerLevel)
+	i64("LEVEL_XP_BASE", &c.LevelXPBase)
+	i64("LEVEL_XP_PER_LEVEL", &c.LevelXPPerLevel)
 	for _, v := range strings.FieldsFunc(getenv("TRUSTED_PROXIES"), func(r rune) bool { return r == ',' || r == ' ' }) {
 		p, err := netip.ParsePrefix(v)
 		if err != nil {
@@ -196,6 +204,8 @@ func (c Config) Validate() error {
 		return fmt.Errorf("invalid configuration: need SESSION_TTL>=1m, STARTING_LEVEL>=0 and STARTING_GOLD>=0")
 	case c.SupplyInterval < time.Second || c.SupplyGoldBase < 1 || c.SupplyGoldPerLevel < 0:
 		return fmt.Errorf("invalid configuration: need SUPPLY_INTERVAL>=1s, SUPPLY_GOLD_BASE>=1 and SUPPLY_GOLD_PER_LEVEL>=0")
+	case c.LevelXPBase < 1 || c.LevelXPPerLevel < 0:
+		return fmt.Errorf("invalid configuration: need LEVEL_XP_BASE>=1 and LEVEL_XP_PER_LEVEL>=0")
 	case c.RateLimitAPI < 0 || c.RateLimitAuth < 0 || c.RateLimitRegister < 0 || c.LivePerIP < 0:
 		return fmt.Errorf("invalid configuration: RATE_LIMIT_* and LIVE_PER_IP must not be negative")
 	}

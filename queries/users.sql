@@ -35,11 +35,16 @@ SET gold_available = gold_available + sqlc.arg(amount)::bigint,
 WHERE id = sqlc.arg(user_id)
   AND gold_frozen >= sqlc.arg(amount)::bigint;
 
+-- Gold spent is experience gained (see auction.LevelRules).
 -- name: SpendFrozenGold :execrows
 UPDATE users
-SET gold_frozen = gold_frozen - sqlc.arg(amount)::bigint
+SET gold_frozen = gold_frozen - sqlc.arg(amount)::bigint,
+    xp          = xp          + sqlc.arg(amount)::bigint
 WHERE id = sqlc.arg(user_id)
   AND gold_frozen >= sqlc.arg(amount)::bigint;
+
+-- name: SetUserLevel :exec
+UPDATE users SET level = $2, level_xp = $3 WHERE id = $1;
 
 -- name: GetUserByName :one
 SELECT * FROM users WHERE lower(name) = lower(sqlc.arg(name)::text);

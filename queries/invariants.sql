@@ -159,3 +159,18 @@ LEFT JOIN (
 WHERE u.supply_count <> COALESCE(l.cnt, 0)
    OR (l.cnt > 0 AND (l.first_ref <> 1 OR l.last_ref <> u.supply_count))
 ORDER BY u.id;
+
+-- Invariant (h): a player's experience is exactly the gold they have spent.
+-- name: InvXPMismatches :many
+SELECT u.id AS user_id,
+       u.xp,
+       COALESCE(l.spent, 0)::bigint AS ledger_spent
+FROM users u
+LEFT JOIN (
+    SELECT user_id, SUM(-delta_frozen) AS spent
+    FROM gold_ledger
+    WHERE entry_type = 'spend'
+    GROUP BY user_id
+) l ON l.user_id = u.id
+WHERE u.xp <> COALESCE(l.spent, 0)
+ORDER BY u.id;

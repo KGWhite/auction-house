@@ -23,7 +23,7 @@ func (q *Queries) CountUsers(ctx context.Context) (int64, error) {
 const createUser = `-- name: CreateUser :one
 INSERT INTO users (name, level)
 VALUES ($1, $2)
-RETURNING id, name, level, gold_available, gold_frozen, supply_count, supplied_at
+RETURNING id, name, level, gold_available, gold_frozen, supply_count, supplied_at, xp, level_xp
 `
 
 type CreateUserParams struct {
@@ -42,6 +42,8 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.GoldFrozen,
 		&i.SupplyCount,
 		&i.SuppliedAt,
+		&i.Xp,
+		&i.LevelXp,
 	)
 	return i, err
 }
@@ -69,7 +71,7 @@ func (q *Queries) FreezeGold(ctx context.Context, arg FreezeGoldParams) (int64, 
 }
 
 const getUser = `-- name: GetUser :one
-SELECT id, name, level, gold_available, gold_frozen, supply_count, supplied_at FROM users WHERE id = $1
+SELECT id, name, level, gold_available, gold_frozen, supply_count, supplied_at, xp, level_xp FROM users WHERE id = $1
 `
 
 func (q *Queries) GetUser(ctx context.Context, id int64) (User, error) {
@@ -83,12 +85,14 @@ func (q *Queries) GetUser(ctx context.Context, id int64) (User, error) {
 		&i.GoldFrozen,
 		&i.SupplyCount,
 		&i.SuppliedAt,
+		&i.Xp,
+		&i.LevelXp,
 	)
 	return i, err
 }
 
 const getUserByName = `-- name: GetUserByName :one
-SELECT id, name, level, gold_available, gold_frozen, supply_count, supplied_at FROM users WHERE lower(name) = lower($1::text)
+SELECT id, name, level, gold_available, gold_frozen, supply_count, supplied_at, xp, level_xp FROM users WHERE lower(name) = lower($1::text)
 `
 
 func (q *Queries) GetUserByName(ctx context.Context, name string) (User, error) {
@@ -102,12 +106,14 @@ func (q *Queries) GetUserByName(ctx context.Context, name string) (User, error) 
 		&i.GoldFrozen,
 		&i.SupplyCount,
 		&i.SuppliedAt,
+		&i.Xp,
+		&i.LevelXp,
 	)
 	return i, err
 }
 
 const getUserForUpdate = `-- name: GetUserForUpdate :one
-SELECT id, name, level, gold_available, gold_frozen, supply_count, supplied_at FROM users WHERE id = $1 FOR UPDATE
+SELECT id, name, level, gold_available, gold_frozen, supply_count, supplied_at, xp, level_xp FROM users WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) GetUserForUpdate(ctx context.Context, id int64) (User, error) {
@@ -121,6 +127,8 @@ func (q *Queries) GetUserForUpdate(ctx context.Context, id int64) (User, error) 
 		&i.GoldFrozen,
 		&i.SupplyCount,
 		&i.SuppliedAt,
+		&i.Xp,
+		&i.LevelXp,
 	)
 	return i, err
 }
@@ -145,7 +153,7 @@ func (q *Queries) GrantGold(ctx context.Context, arg GrantGoldParams) (int64, er
 }
 
 const listPlayerStates = `-- name: ListPlayerStates :many
-SELECT users.id, users.name, users.level, users.gold_available, users.gold_frozen, users.supply_count, users.supplied_at,
+SELECT users.id, users.name, users.level, users.gold_available, users.gold_frozen, users.supply_count, users.supplied_at, users.xp, users.level_xp,
        GREATEST(0, CEIL(EXTRACT(EPOCH FROM
            supplied_at + $1::bigint * interval '1 millisecond' - now())))::bigint AS supply_wait_seconds,
        (SELECT count(*) FROM inbox WHERE inbox.user_id = users.id) AS inbox_count
@@ -183,6 +191,8 @@ func (q *Queries) ListPlayerStates(ctx context.Context, arg ListPlayerStatesPara
 			&i.User.GoldFrozen,
 			&i.User.SupplyCount,
 			&i.User.SuppliedAt,
+			&i.User.Xp,
+			&i.User.LevelXp,
 			&i.SupplyWaitSeconds,
 			&i.InboxCount,
 		); err != nil {
@@ -197,7 +207,7 @@ func (q *Queries) ListPlayerStates(ctx context.Context, arg ListPlayerStatesPara
 }
 
 const listUsers = `-- name: ListUsers :many
-SELECT id, name, level, gold_available, gold_frozen, supply_count, supplied_at FROM users ORDER BY id
+SELECT id, name, level, gold_available, gold_frozen, supply_count, supplied_at, xp, level_xp FROM users ORDER BY id
 `
 
 func (q *Queries) ListUsers(ctx context.Context) ([]User, error) {
@@ -217,6 +227,8 @@ func (q *Queries) ListUsers(ctx context.Context) ([]User, error) {
 			&i.GoldFrozen,
 			&i.SupplyCount,
 			&i.SuppliedAt,
+			&i.Xp,
+			&i.LevelXp,
 		); err != nil {
 			return nil, err
 		}
@@ -228,9 +240,25 @@ func (q *Queries) ListUsers(ctx context.Context) ([]User, error) {
 	return items, nil
 }
 
+const setUserLevel = `-- name: SetUserLevel :exec
+UPDATE users SET level = $2, level_xp = $3 WHERE id = $1
+`
+
+type SetUserLevelParams struct {
+	ID      int64
+	Level   int32
+	LevelXp int64
+}
+
+func (q *Queries) SetUserLevel(ctx context.Context, arg SetUserLevelParams) error {
+	_, err := q.db.Exec(ctx, setUserLevel, arg.ID, arg.Level, arg.LevelXp)
+	return err
+}
+
 const spendFrozenGold = `-- name: SpendFrozenGold :execrows
 UPDATE users
-SET gold_frozen = gold_frozen - $1::bigint
+SET gold_frozen = gold_frozen - $1::bigint,
+    xp          = xp          + $1::bigint
 WHERE id = $2
   AND gold_frozen >= $1::bigint
 `
@@ -240,6 +268,7 @@ type SpendFrozenGoldParams struct {
 	UserID int64
 }
 
+// Gold spent is experience gained (see auction.LevelRules).
 func (q *Queries) SpendFrozenGold(ctx context.Context, arg SpendFrozenGoldParams) (int64, error) {
 	result, err := q.db.Exec(ctx, spendFrozenGold, arg.Amount, arg.UserID)
 	if err != nil {

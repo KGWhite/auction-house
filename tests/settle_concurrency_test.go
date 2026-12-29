@@ -91,6 +91,19 @@ func TestThreeSettleWorkersNeverSettleTwice(t *testing.T) {
 	if spends != withBids || inboxRows != withBids || active != 0 {
 		t.Fatalf("spends=%d inbox=%d active=%d, want %d, %d, 0", spends, inboxRows, active, withBids, withBids)
 	}
+	// No level-up is lost or counted twice when several wins of one player settle
+	// at once: the outcome is the same as for one win of the total price.
+	levels := svc.Rules().Levels
+	for _, uid := range bidders {
+		var level int
+		var xp, progress int64
+		if err := pool.QueryRow(ctx, `SELECT level, xp, xp - level_xp FROM users WHERE id=$1`, uid).Scan(&level, &xp, &progress); err != nil {
+			t.Fatal(err)
+		}
+		if wantLevel, wantProgress := levels.Advance(15, xp); level != wantLevel || progress != wantProgress || level == 15 {
+			t.Errorf("player %d: level %d with progress %d after %d experience, want %d with %d", uid, level, progress, xp, wantLevel, wantProgress)
+		}
+	}
 	testutil.RequireInvariants(t, pool)
 }
 

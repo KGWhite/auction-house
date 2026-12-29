@@ -34,10 +34,12 @@ type Rules struct {
 	IncrementPercent int64
 	IncrementMin     int64
 	Bands            Bands
+	Levels           LevelRules
 }
 
 // RulesFromConfig extracts the auction rules from the configuration.
 func RulesFromConfig(c config.Config) Rules {
+	_, maxLevel := BracketLevelRange(c.BracketMax)
 	return Rules{
 		IncrementPercent: c.BidIncrementPercent,
 		IncrementMin:     c.BidIncrementMin,
@@ -47,6 +49,7 @@ func RulesFromConfig(c config.Config) Rules {
 			Medium:    c.BandMedium,
 			Long:      c.BandLong,
 		},
+		Levels: LevelRules{XPBase: c.LevelXPBase, XPPerLevel: c.LevelXPPerLevel, Max: maxLevel},
 	}
 }
 

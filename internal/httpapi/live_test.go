@@ -185,6 +185,38 @@ func TestLiveBidReachesEveryoneAndGoldOnlyItsOwner(t *testing.T) {
 	}
 }
 
+// Winning takes the player from level 9 to 10: the stream delivers the new level,
+// and the API then lets them into the next bracket.
+func TestLiveLevelUp(t *testing.T) {
+	h := newHarness(t)
+	u := testutil.NewUser(t, h.pool, 9, 10_000)
+	won := testutil.NewAuction(t, h.pool, testutil.AuctionOpts{ItemLevel: 9})
+	next := testutil.NewAuction(t, h.pool, testutil.AuctionOpts{ItemLevel: 10})
+	url, _ := h.startLive()
+	s := openStream(t, fmt.Sprintf("%s/api/events?dev_user_id=%d", url, u), u, nil)
+	s.until("initial state", func() bool { return s.me["level"] == 9.0 })
+	if xp := s.me["xp"].(map[string]any); xp["current"] != 0.0 || xp["needed"] != 2750.0 {
+		t.Fatalf("xp %v", xp)
+	}
+	h.bid(u, won, 3000, "won")
+	if r := h.bid(u, next, 1000, "early"); r.errorField("code") != "level_bracket_mismatch" {
+		t.Fatalf("%d %s", r.status, r.raw)
+	}
+	testutil.SetEndIn(t, h.pool, won, -time.Second)
+	if _, err := h.svc.SettleDue(context.Background(), 10); err != nil {
+		t.Fatal(err)
+	}
+	s.until("level 10", func() bool { return s.me["level"] == 10.0 })
+	xp, supply := s.me["xp"].(map[string]any), s.me["supply"].(map[string]any)
+	if s.me["level_bracket"] != 1.0 || xp["current"] != 250.0 || xp["needed"] != 3000.0 || supply["amount"] != 1500.0 {
+		t.Fatalf("me %v", s.me)
+	}
+	if r := h.bid(u, next, 1000, "next"); r.status != 200 {
+		t.Fatalf("%d %s", r.status, r.raw)
+	}
+	testutil.RequireInvariants(t, h.pool)
+}
+
 // The worker is another process: its own service and publisher.
 func TestLiveSettlementByWorker(t *testing.T) {
 	for _, notified := range []bool{true, false} {

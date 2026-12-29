@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { Me, User, Viewer } from '../types'
 import coin from '../assets/coin.svg'
 import { formatGold } from '../format'
+import { LevelProgress } from './LevelProgress'
 import { PasswordDialog } from './PasswordDialog'
 import { SupplyButton } from './SupplyButton'
 
@@ -52,8 +53,8 @@ export function StatusBar({ entrance, player, viewer, me, devMode, users, impers
 
             {player && impersonatedId === null && (
               <div className="flex items-center gap-3 text-sm">
-                <span data-testid="player-name">
-                  <span className="font-semibold">{player.name}</span>（{player.level} 級）
+                <span className="font-semibold" data-testid="player-name">
+                  {player.name}
                 </span>
                 <button
                   type="button"
@@ -73,6 +74,8 @@ export function StatusBar({ entrance, player, viewer, me, devMode, users, impers
                 </button>
               </div>
             )}
+
+            {viewer && me && <LevelProgress level={me.level} xp={me.xp} />}
 
             {viewer && me && <SupplyButton key={`${viewer.id}:${viewer.impersonated}`} viewer={viewer} supply={me.supply} />}
 

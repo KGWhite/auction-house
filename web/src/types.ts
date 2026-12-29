@@ -39,6 +39,8 @@ export interface Me extends User {
   gold_available: number
   gold_frozen: number
   inbox_count: number
+  /** Experience since the last level-up; needed is null at the last level. */
+  xp: { current: number; needed: number | null }
   /** The periodic gold supply; wait_seconds is 0 when it can be claimed. */
   supply: { amount: number; wait_seconds: number }
 }
