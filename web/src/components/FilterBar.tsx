@@ -5,6 +5,7 @@ const BRACKETS = [0, 1, 2, 3, 4, 5]
 
 interface Props {
   filters: Filters
+  ownBracket: number | undefined
   live: boolean
   secondsSinceUpdate: number | null
   onChange: (f: Filters) => void
@@ -12,7 +13,7 @@ interface Props {
 
 const selectClass = 'field min-w-0 px-2 py-2 text-sm sm:py-1.5'
 
-export function FilterBar({ filters, live, secondsSinceUpdate, onChange }: Props) {
+export function FilterBar({ filters, ownBracket, live, secondsSinceUpdate, onChange }: Props) {
   return (
     <div className="slab grid grid-cols-2 gap-x-3 gap-y-2 px-4 py-3 sm:flex sm:flex-wrap sm:items-center sm:gap-x-5">
       <label className="flex flex-col gap-1 text-sm sm:flex-row sm:items-center sm:gap-2">
@@ -57,6 +58,12 @@ export function FilterBar({ filters, live, secondsSinceUpdate, onChange }: Props
           ))}
         </select>
       </label>
+
+      {ownBracket !== undefined && filters.bracket !== 'all' && filters.bracket !== ownBracket && (
+        <button type="button" className="btn-plain self-end px-3 py-2 text-sm font-medium sm:self-auto sm:py-1.5" onClick={() => onChange({ ...filters, bracket: ownBracket })}>
+          回到我的區間
+        </button>
+      )}
 
       <span className="ml-auto flex items-center gap-2 self-end py-2 text-sm text-ink-soft sm:self-auto sm:py-0" data-testid="update-status">
         <span className={`size-2 shrink-0 rounded-full ${live ? 'bg-laurel' : 'bg-ember'}`} />

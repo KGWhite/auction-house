@@ -104,7 +104,8 @@ func Unfreeze(ctx context.Context, q *db.Queries, userID, amount, bidID int64) e
 	return insertEntry(ctx, q, userID, EntryUnfreeze, amount, -amount, RefBid, bidID)
 }
 
-// Spend consumes frozen gold when an auction is won.
+// Spend consumes frozen gold when an auction is won, and credits the same
+// amount of experience.
 func Spend(ctx context.Context, q *db.Queries, userID, amount, auctionID int64) error {
 	if amount <= 0 {
 		return ErrInvalidAmount

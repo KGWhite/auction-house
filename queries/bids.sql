@@ -11,6 +11,9 @@ RETURNING *;
 SELECT * FROM bids WHERE user_id = $1 AND idempotency_key = $2;
 
 -- The latest bid of an auction is always the top bid.
+-- name: HasBidOnAuction :one
+SELECT EXISTS (SELECT 1 FROM bids WHERE auction_id = $1 AND user_id = $2)::boolean;
+
 -- name: GetLatestBid :one
 SELECT * FROM bids WHERE auction_id = $1 ORDER BY id DESC LIMIT 1;
 

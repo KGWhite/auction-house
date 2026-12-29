@@ -48,7 +48,6 @@ const getLatestBid = `-- name: GetLatestBid :one
 SELECT id, auction_id, user_id, amount, idempotency_key, created_at FROM bids WHERE auction_id = $1 ORDER BY id DESC LIMIT 1
 `
 
-// The latest bid of an auction is always the top bid.
 func (q *Queries) GetLatestBid(ctx context.Context, auctionID int64) (Bid, error) {
 	row := q.db.QueryRow(ctx, getLatestBid, auctionID)
 	var i Bid
@@ -61,6 +60,23 @@ func (q *Queries) GetLatestBid(ctx context.Context, auctionID int64) (Bid, error
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const hasBidOnAuction = `-- name: HasBidOnAuction :one
+SELECT EXISTS (SELECT 1 FROM bids WHERE auction_id = $1 AND user_id = $2)::boolean
+`
+
+type HasBidOnAuctionParams struct {
+	AuctionID int64
+	UserID    int64
+}
+
+// The latest bid of an auction is always the top bid.
+func (q *Queries) HasBidOnAuction(ctx context.Context, arg HasBidOnAuctionParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasBidOnAuction, arg.AuctionID, arg.UserID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const insertBid = `-- name: InsertBid :one

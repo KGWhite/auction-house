@@ -85,6 +85,8 @@ type User struct {
 	GoldFrozen    int64
 	SupplyCount   int64
 	SuppliedAt    time.Time
+	Xp            int64
+	LevelXp       int64
 }
 
 type UserCredential struct {

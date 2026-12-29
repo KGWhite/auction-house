@@ -341,3 +341,12 @@ func TestSnapshotIsConsistentUnderConcurrentWrites(t *testing.T) {
 		}
 	}
 }
+
+func TestDetectsExperienceWithoutSpending(t *testing.T) {
+	pool := testutil.Pool(t)
+	uid := testutil.NewUser(t, pool, 15, 1000)
+	if _, err := pool.Exec(context.Background(), `UPDATE users SET xp = 500 WHERE id = $1`, uid); err != nil {
+		t.Fatal(err)
+	}
+	requireOnly(t, codes(t, pool), invariants.CodeXPMismatch)
+}

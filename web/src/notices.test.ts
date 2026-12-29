@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { noticesFromChanges, noticesFromInbox, noticesFromRows, type Leads } from './notices'
-import type { Auction, AuctionChange, InboxItem } from './types'
+import { noticesFromChanges, noticesFromInbox, noticesFromLevel, noticesFromRows, type Leads } from './notices'
+import type { Auction, AuctionChange, InboxItem, Me } from './types'
 
 const row = (over: Partial<Auction> = {}): Auction => ({
   id: 1,
@@ -71,5 +71,29 @@ describe('won notices', () => {
   })
   it('combines several wins', () => {
     expect(noticesFromInbox(new Set(), [item(2), item(1)])).toMatchObject([{ title: '得標！你買到 2 件物品', text: '花費 2,000 金幣，已放入包裹' }])
+  })
+})
+
+describe('level-up notices', () => {
+  const me = (level: number, needed: number | null = 1000): Me => ({
+    id: 1,
+    name: 'Alice',
+    level,
+    level_bracket: Math.floor(level / 10),
+    gold_available: 0,
+    gold_frozen: 0,
+    inbox_count: 0,
+    xp: { current: 0, needed },
+    supply: { amount: 500 + 100 * level, wait_seconds: 0 },
+  })
+  it('says nothing while the level stays the same', () => {
+    expect(noticesFromLevel(me(7), me(7))).toEqual([])
+  })
+  it('offers the next bracket only when it was reached', () => {
+    expect(noticesFromLevel(me(7), me(9))).toMatchObject([{ kind: 'level', title: '升到 9 級！', text: '每次補給提高到 1,400 金幣', newBracket: undefined }])
+    expect(noticesFromLevel(me(9), me(10))).toMatchObject([{ newBracket: 1 }])
+  })
+  it('mentions the last level', () => {
+    expect(noticesFromLevel(me(58), me(59, null))[0].text).toContain('最高等級')
   })
 })

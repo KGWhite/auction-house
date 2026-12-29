@@ -1,6 +1,8 @@
 import { useEffect } from 'react'
 import laurel from '../assets/laurel.svg'
+import standard from '../assets/standard.svg'
 import swords from '../assets/swords.svg'
+import { bracketLabel } from '../labels'
 import type { Notice } from '../notices'
 
 const SHOW_MS = 10_000
@@ -8,16 +10,18 @@ const SHOW_MS = 10_000
 const STYLES: Record<Notice['kind'], string> = {
   outbid: 'bg-[#fff1d6] text-[#5a2405] ring-ember',
   won: 'bg-laurel text-[#fdf6e3] ring-gold',
+  level: 'bg-wine text-[#fdf0d8] ring-gold',
 }
 
-const ICONS: Record<Notice['kind'], string> = { outbid: swords, won: laurel }
+const ICONS: Record<Notice['kind'], string> = { outbid: swords, won: laurel, level: standard }
 
 interface Props {
   notices: Notice[]
   onDismiss: (notice: Notice) => void
+  onShowBracket: (bracket: number) => void
 }
 
-export function Notices({ notices, onDismiss }: Props) {
+export function Notices({ notices, onDismiss, onShowBracket }: Props) {
   return (
     // Always rendered: screen readers only announce additions to a region they already know.
     <div
@@ -26,13 +30,13 @@ export function Notices({ notices, onDismiss }: Props) {
       data-testid="notices"
     >
       {notices.map((n) => (
-        <NoticeCard key={n.id} notice={n} onDismiss={onDismiss} />
+        <NoticeCard key={n.id} notice={n} onDismiss={onDismiss} onShowBracket={onShowBracket} />
       ))}
     </div>
   )
 }
 
-function NoticeCard({ notice, onDismiss }: { notice: Notice; onDismiss: (notice: Notice) => void }) {
+function NoticeCard({ notice, onDismiss, onShowBracket }: { notice: Notice } & Omit<Props, 'notices'>) {
   useEffect(() => {
     const id = setTimeout(() => onDismiss(notice), SHOW_MS)
     return () => clearTimeout(id)
@@ -48,6 +52,18 @@ function NoticeCard({ notice, onDismiss }: { notice: Notice; onDismiss: (notice:
           <a href="#inbox" className="mt-1 inline-block font-medium underline" onClick={() => onDismiss(notice)}>
             查看包裹
           </a>
+        )}
+        {notice.newBracket !== undefined && (
+          <button
+            type="button"
+            className="mt-1 cursor-pointer font-medium text-gold underline"
+            onClick={() => {
+              onShowBracket(notice.newBracket!)
+              onDismiss(notice)
+            }}
+          >
+            前往 {bracketLabel(notice.newBracket)}的拍賣
+          </button>
         )}
       </div>
       <button type="button" aria-label="關閉通知" className="-m-2 cursor-pointer p-2 text-xl leading-none opacity-75 hover:opacity-100" onClick={() => onDismiss(notice)}>

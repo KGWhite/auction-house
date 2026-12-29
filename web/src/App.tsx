@@ -44,13 +44,14 @@ export default function App() {
   const viewer: Viewer | null =
     impersonatedId !== null ? { id: impersonatedId, impersonated: true } : player ? { id: player.id, impersonated: false } : null
 
-  // The bracket filter defaults to the acting player's own bracket.
+  // The bracket filter starts at the acting player's own bracket. It stays there
+  // after a level-up: the player may still be bidding in the old one.
   const actor = impersonatedId !== null ? users.find((u) => u.id === impersonatedId) : player
   const ownBracket = actor?.level_bracket
   const viewerName = actor?.name ?? null
   useEffect(() => {
     setFilters((f) => ({ ...f, bracket: ownBracket ?? 'all' }))
-  }, [viewer?.id, ownBracket])
+  }, [viewer?.id])
 
   const setPlayer = (p: User | null) => {
     queryClient.setQueryData<Session>(['session'], { player: p, dev_mode: devMode })
@@ -84,7 +85,7 @@ export default function App() {
 
   // Placeholder rows may still be another player's.
   const ownRows = auctionsQuery.isPlaceholderData ? undefined : auctionsQuery.data
-  const { notices, onChanges, dismiss } = useNotices(viewer?.id, viewerName, ownRows, inboxQuery.data)
+  const { notices, onChanges, dismiss } = useNotices(viewer?.id, viewerName, ownRows, inboxQuery.data, meQuery.data)
 
   // The session ended (expired, or logged out in another tab): ask who we are,
   // which brings back the login form.
@@ -128,11 +129,11 @@ export default function App() {
           </div>
         )}
         {loggedOut && <AuthPanel onLoggedIn={setPlayer} />}
-        <FilterBar filters={filters} live={live} secondsSinceUpdate={updatedAgo} onChange={setFilters} />
+        <FilterBar filters={filters} ownBracket={viewer ? meQuery.data?.level_bracket : undefined} live={live} secondsSinceUpdate={updatedAgo} onChange={setFilters} />
         <AuctionTable auctions={auctionsQuery.data ?? []} me={meQuery.data} viewer={viewer} />
         {viewer && <InboxPanel items={inboxQuery.data ?? []} />}
       </main>
-      <Notices notices={notices} onDismiss={dismiss} />
+      <Notices notices={notices} onDismiss={dismiss} onShowBracket={(bracket) => setFilters((f) => ({ ...f, bracket }))} />
     </div>
   )
 }

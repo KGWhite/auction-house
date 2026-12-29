@@ -25,6 +25,7 @@ const (
 	CodeOrphanFreeze    = "f_orphan_freeze"
 	CodeUnbackedFrozen  = "f_unbacked_frozen_gold"
 	CodeSupplyMismatch  = "g_supply_ledger_mismatch"
+	CodeXPMismatch      = "h_xp_ledger_mismatch"
 )
 
 // Violation describes one broken invariant.
@@ -52,6 +53,7 @@ func (v Violation) String() string { return fmt.Sprintf("[%s] %s", v.Code, v.Mes
 //	   they lead (so no frozen gold exists without a reason)
 //	g. every supply a player claimed has exactly one grant entry, and no other
 //	   supply entries exist
+//	h. every user's experience equals the gold they spent on won auctions
 func CheckInvariants(ctx context.Context, pool *pgxpool.Pool) ([]Violation, error) {
 	var out []Violation
 	err := pgx.BeginTxFunc(ctx, pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
@@ -166,6 +168,14 @@ func check(ctx context.Context, q *db.Queries) ([]Violation, error) {
 	for _, r := range supplies {
 		add(CodeSupplyMismatch, "user %d claimed %d supplies but the ledger has %d supply entries, or they are misnumbered",
 			r.UserID, r.SupplyCount, r.LedgerCount)
+	}
+
+	xps, err := q.InvXPMismatches(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range xps {
+		add(CodeXPMismatch, "user %d has %d experience but the ledger shows %d gold spent", r.UserID, r.Xp, r.LedgerSpent)
 	}
 	return out, nil
 }

@@ -96,6 +96,7 @@ make seed                    # 物品模板與第一輪拍賣，不建立種子�
 | `STARTING_LEVEL` / `STARTING_GOLD` | `1` / `10000` | 新註冊玩家的等級與金幣 |
 | `SUPPLY_INTERVAL` | `4h` | 每隔多久可以領一次補給（沒領不累積；新玩家也要先等一次） |
 | `SUPPLY_GOLD_BASE` / `SUPPLY_GOLD_PER_LEVEL` | `500` / `100` | 每次補給 = 基本值 + 每級加給 × 等級（1 級 600、55 級 6000） |
+| `LEVEL_XP_BASE` / `LEVEL_XP_PER_LEVEL` | `500` / `250` | 得標花費 1 金幣得 1 經驗；升下一級所需 = 基本值 + 每級加給 × 目前等級。最高等級由 `BRACKET_MAX` 決定（59 級） |
 | `SESSION_TTL` | `720h` | 登入有效時間 |
 | `RATE_LIMIT_API` | `50` | 每個 IP 每秒的請求數，可短暫累積到 200 個（以下四項設為 0 即停用） |
 | `RATE_LIMIT_AUTH` | `30` | 每個 IP 每 5 分鐘的登入、註冊、改密碼嘗試次數 |
@@ -175,9 +176,9 @@ make demo-race
    同一把鍵用在不同拍賣或金額則回 422。
 5. **結算可重入、可多 worker 並行**：每場拍賣在獨立交易中以 `FOR UPDATE SKIP LOCKED` 鎖定並重新確認狀態。
 6. **即時更新只送已提交的狀態**：提交後以 LISTEN/NOTIFY 通知所有 server，由它們重讀資料並以 SSE 推送；漏掉通知時，定期重讀會補上。
-7. **隨時可對帳**：`make reconcile` 在一致的快照中檢查 7 組不變量（餘額＝帳本、無負餘額、金幣守恆、
+7. **隨時可對帳**：`make reconcile` 在一致的快照中檢查 8 組不變量（餘額＝帳本、無負餘額、金幣守恆、
    進行中拍賣的凍結金額、已結算拍賣的物品與扣款、
-   每筆凍結金幣都屬於某場領先中的出價、每次補給恰好入帳一次）。
+   每筆凍結金幣都屬於某場領先中的出價、每次補給恰好入帳一次、經驗值＝得標花費）。
 
 更多取捨見 [docs/decisions.md](docs/decisions.md)。
 
@@ -230,7 +231,7 @@ docs/             decisions.md（設計決策）、benchmarks.md（基準數字�
 | `POST /api/auctions/{id}/bids` | 出價 `{"amount": 1103}`，標頭 `Idempotency-Key` 必填 |
 | `GET /api/me`、`/api/me/inbox`、`/api/me/ledger` | 玩家資料、包裹、帳本（最新在前，`limit` / `before_id` 分頁） |
 | `POST /api/me/password` | 更改密碼 `{"current_password": "...", "new_password": "..."}`，成功回 204 並換發 session，其餘 session 全部失效 |
-| `POST /api/me/supply` | 領取補給，回傳 `{"amount": 600}`；時間未到回 `supply_not_ready` 409。下次金額與剩餘秒數在 `GET /api/me` 的 `supply` |
+| `POST /api/me/supply` | 領取補給，回傳 `{"amount": 600}`；時間未到回 `supply_not_ready` 409。下次金額與剩餘秒數在 `GET /api/me` 的 `supply`；升級進度在 `xp`（最高等級時 `needed` 為 null） |
 | `POST /api/dev/refresh` | 立即刷新一輪（dev） |
 
 出價錯誤：`bid_too_low` 409（附 `min_next_bid`）、`already_top_bidder` 409、`auction_ended` 410、

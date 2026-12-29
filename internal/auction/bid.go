@@ -157,7 +157,15 @@ func (s *Service) placeBid(ctx context.Context, q *db.Queries, userID, auctionID
 		return BidResult{}, fmt.Errorf("load user: %w", err)
 	}
 	if Bracket(int(user.Level)) != int(a.LevelBracket) {
-		return BidResult{}, ErrLevelBracketMismatch
+		// A player who levelled up into the next bracket may finish the auctions
+		// they were already taking part in.
+		joined, err := q.HasBidOnAuction(ctx, db.HasBidOnAuctionParams{AuctionID: auctionID, UserID: userID})
+		if err != nil {
+			return BidResult{}, fmt.Errorf("look for earlier bids: %w", err)
+		}
+		if !joined {
+			return BidResult{}, ErrLevelBracketMismatch
+		}
 	}
 	hasBids := a.TopBidderID != nil
 	minNext := s.rules.MinNextBid(hasBids, a.StartPrice, a.CurrentPrice)

@@ -14,7 +14,7 @@ import (
 
 // SettleStats counts what one SettleDue call did.
 type SettleStats struct {
-	Settled int // auctions with a winner: gold spent, item delivered
+	Settled int // auctions with a winner: gold spent, experience gained, item delivered
 	Expired int // auctions that ended without bids
 	Skipped int // auctions another worker (or an in-flight bid) held, or that were already done
 	Found   int // due auctions returned by the batch query
@@ -29,7 +29,7 @@ type SettleStats struct {
 // safe to run from several workers at once: a second worker skips rows the
 // first one holds and ignores rows it has already finished, and the unique
 // ledger key on ('spend', 'auction', id) is a last line of defence against a
-// double charge.
+// double charge (and so against gaining the experience twice).
 //
 // A failure on one auction does not stop the batch; the errors are joined.
 func (s *Service) SettleDue(ctx context.Context, batchSize int) (SettleStats, error) {
@@ -97,6 +97,9 @@ func (s *Service) settleOne(ctx context.Context, auctionID int64) (settleOutcome
 			return err
 		}
 		if err := wallet.Spend(ctx, q, winner, a.CurrentPrice, auctionID); err != nil {
+			return err
+		}
+		if err := s.levelUp(ctx, q, winner); err != nil {
 			return err
 		}
 		if n, err := q.SetItemOwner(ctx, db.SetItemOwnerParams{ID: a.ItemID, OwnerID: &winner}); err != nil {
