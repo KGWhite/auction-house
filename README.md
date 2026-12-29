@@ -97,6 +97,8 @@ make seed                    # 物品模板與第一輪拍賣，不建立種子�
 | `SUPPLY_INTERVAL` | `4h` | 每隔多久可以領一次補給（沒領不累積；新玩家也要先等一次） |
 | `SUPPLY_GOLD_BASE` / `SUPPLY_GOLD_PER_LEVEL` | `500` / `100` | 每次補給 = 基本值 + 每級加給 × 等級（1 級 600、55 級 6000） |
 | `LEVEL_XP_BASE` / `LEVEL_XP_PER_LEVEL` | `500` / `250` | 得標花費 1 金幣得 1 經驗；升下一級所需 = 基本值 + 每級加給 × 目前等級。最高等級由 `BRACKET_MAX` 決定（59 級） |
+| `DUNGEON_GOLD_BASE` / `DUNGEON_GOLD_PER_FLOOR` | `100` / `20` | 地下城每層首次通關的金幣 = 基本值 + 每層加給 × 樓層，首領加倍 |
+| `DUNGEON_LOSSES_PER_DAY` / `DUNGEON_TIME_ZONE` | `3` / `Asia/Taipei` | 每天可以輸幾次，以及在哪個時區的午夜重新計算 |
 | `SESSION_TTL` | `720h` | 登入有效時間 |
 | `RATE_LIMIT_API` | `50` | 每個 IP 每秒的請求數，可短暫累積到 200 個（以下四項設為 0 即停用） |
 | `RATE_LIMIT_AUTH` | `30` | 每個 IP 每 5 分鐘的登入、註冊、改密碼嘗試次數 |
@@ -177,9 +179,9 @@ make demo-race
    同一把鍵用在不同拍賣或金額則回 422。
 5. **結算可重入、可多 worker 並行**：每場拍賣在獨立交易中以 `FOR UPDATE SKIP LOCKED` 鎖定並重新確認狀態。
 6. **即時更新只送已提交的狀態**：提交後以 LISTEN/NOTIFY 通知所有 server，由它們重讀資料並以 SSE 推送；漏掉通知時，定期重讀會補上。
-7. **隨時可對帳**：`make reconcile` 在一致的快照中檢查 9 組不變量（餘額＝帳本、無負餘額、金幣守恆、
+7. **隨時可對帳**：`make reconcile` 在一致的快照中檢查 10 組不變量（餘額＝帳本、無負餘額、金幣守恆、
    進行中拍賣的凍結金額、已結算拍賣的物品與扣款、
-   每筆凍結金幣都屬於某場領先中的出價、每次補給恰好入帳一次、經驗值＝得標花費、裝備只穿在奴隸的對應欄位）。
+   每筆凍結金幣都屬於某場領先中的出價、每次補給恰好入帳一次、經驗值＝得標花費、裝備只穿在奴隸的對應欄位、地下城每層只獎勵一次）。
 
 更多取捨見 [docs/decisions.md](docs/decisions.md)。
 
@@ -205,6 +207,7 @@ internal/supply/  定期金幣補給
 internal/notify/  以 LISTEN/NOTIFY 通知各 server 有哪些變動
 internal/item/    物品模板與回合刷新
 internal/gear/    奴隸穿戴裝備與攻擊、防禦、敏捷的計算
+internal/dungeon/ 地下城的戰鬥、樓層、進度與獎勵
 internal/invariants/ CheckInvariants（測試與 reconcile 共用）
 internal/httpapi/ HTTP handler 與路由
 internal/config/  環境變數設定
@@ -234,6 +237,9 @@ docs/             decisions.md（設計決策）、benchmarks.md（基準數字�
 | `GET /api/me`、`/api/me/inbox`、`/api/me/ledger` | 玩家資料、包裹、帳本（最新在前，`limit` / `before_id` 分頁） |
 | `GET /api/me/roster` | 自己的奴隸（`base` 為本身數值、`total` 為加上裝備的總和）與裝備（`slave_id` 為穿著它的奴隸） |
 | `PUT /api/me/equipment/{id}` | 為奴隸穿上裝備 `{"slave_id": 12}`，`null` 為卸下；回傳與 `roster` 相同的內容，重送不會改變結果 |
+| `GET /api/me/dungeon` | 地下城進度、下一層的敵人與獎勵、今天還能輸幾次、可出戰的奴隸 |
+| `POST /api/me/dungeon/fights` | 挑戰下一層 `{"floor": 7, "team": [12, 15, 9]}`（由前到後 1–3 名奴隸），標頭 `Idempotency-Key` 必填；回傳勝負、金幣與每一擊 |
+| `POST /api/me/dungeon/starter` | 領取新手奴隸（每人一次），回傳與 `GET /api/me/dungeon` 相同的內容 |
 | `POST /api/me/password` | 更改密碼 `{"current_password": "...", "new_password": "..."}`，成功回 204 並換發 session，其餘 session 全部失效 |
 | `POST /api/me/supply` | 領取補給，回傳 `{"amount": 600}`；時間未到回 `supply_not_ready` 409。下次金額與剩餘秒數在 `GET /api/me` 的 `supply`；升級進度在 `xp`（最高等級時 `needed` 為 null） |
 | `POST /api/dev/refresh` | 立即刷新一輪（dev） |
@@ -242,6 +248,7 @@ docs/             decisions.md（設計決策）、benchmarks.md（基準數字�
 `insufficient_gold` / `level_bracket_mismatch` / `idempotency_key_reused` 422、`auction_not_found` 404、缺少冪等鍵 400、未登入 401。
 登入與註冊錯誤：`invalid_credentials` 401、`too_many_attempts` 429、`name_taken` 409、`invalid_name` / `invalid_password` 400、`server_busy` 503；改密碼時目前密碼錯誤為 `wrong_password` 403。
 穿戴裝備錯誤：`item_not_found`、`slave_not_found` 404。
+地下城錯誤：`invalid_team` 400、`slave_not_found` 404、`wrong_floor` / `no_tries_left` / `starter_taken` 409、`idempotency_key_reused` 422。
 限流：`rate_limited`、`too_many_registrations` 429，附 `Retry-After` 標頭（秒）。
 錯誤格式：`{"error": {"code": "bid_too_low", "message": "...", "min_next_bid": 1103}}`。
 

@@ -1,4 +1,4 @@
-import type { BidResponse, SortKey, Stats, TimeBand } from './types'
+import type { BidResponse, SlaveKind, SortKey, Stats, TimeBand } from './types'
 import { ApiError, isOutcomeUnknown } from './api'
 import { formatGold } from './format'
 
@@ -18,6 +18,13 @@ export const ITEM_TYPES = Object.keys(ITEM_TYPE_LABELS)
 export const STAT_LABELS: Record<keyof Stats, string> = { attack: '攻擊', defense: '防禦', agility: '敏捷' }
 
 export const STAT_KEYS = Object.keys(STAT_LABELS) as (keyof Stats)[]
+
+/** What each kind of slave does in the dungeon; the numbers are those of internal/dungeon/battle.go. */
+export const KIND_RULES: Record<SlaveKind, { label: string; rule: string }> = {
+  blade: { label: '劍鬥士', rule: '攻擊最高' },
+  guard: { label: '盾鬥士', rule: '後方有同伴時，受傷少 20%' },
+  net: { label: '網鬥士', rule: '擊中後，對方下一擊減弱 30%' },
+}
 
 export const SORT_LABELS: Record<SortKey, string> = {
   ending: '結標時間（近→遠）',
@@ -95,6 +102,14 @@ export function errorMessage(err: unknown): string {
       return '目前登入人數過多，請稍後再試'
     case 'supply_not_ready':
       return '補給還不能領取'
+    case 'invalid_team':
+      return '請選 1 到 3 名奴隸'
+    case 'wrong_floor':
+      return '這一層已經打過了，請挑戰下一層'
+    case 'no_tries_left':
+      return '今天的失敗機會用完了，明天再來'
+    case 'starter_taken':
+      return '你已經領過新手奴隸'
     case 'missing_idempotency_key':
     case 'idempotency_key_reused':
     case 'invalid_request':

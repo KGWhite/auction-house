@@ -62,8 +62,8 @@ describe('bid messages', () => {
 
 describe('views', () => {
   it('reads the view from the URL', () => {
-    expect(['', '#auctions', '#slaves', '#inbox', '#nonsense', '#toString'].map(viewFromHash)).toEqual([
-      'auctions', 'auctions', 'slaves', 'inbox', 'auctions', 'auctions',
+    expect(['', '#auctions', '#slaves', '#dungeon', '#inbox', '#nonsense', '#toString'].map(viewFromHash)).toEqual([
+      'auctions', 'auctions', 'slaves', 'dungeon', 'inbox', 'auctions', 'auctions',
     ])
   })
 })

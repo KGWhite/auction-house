@@ -1,0 +1,39 @@
+import type { DungeonSlave, FightResult, SlaveKind } from './types'
+
+export const TEAM_SIZE = 3
+export const POSITIONS = ['前排', '中排', '後排'] as const
+
+const FRONT_FIRST: SlaveKind[] = ['guard', 'net', 'blade']
+
+/** The team of the last fight, or a sensible first one: one slave of each kind as far as possible, guards in front. */
+export function initialTeam(last: number[], slaves: DungeonSlave[]): number[] {
+  const known = last.filter((id) => slaves.some((s) => s.id === id))
+  if (known.length > 0) return known
+  const picked = FRONT_FIRST.flatMap((kind) => slaves.find((s) => s.kind === kind) ?? [])
+  for (const s of slaves) if (picked.length < TEAM_SIZE && !picked.includes(s)) picked.push(s)
+  return picked
+    .slice(0, TEAM_SIZE)
+    .sort((a, b) => FRONT_FIRST.indexOf(a.kind) - FRONT_FIRST.indexOf(b.kind))
+    .map((s) => s.id)
+}
+
+/** Adds a slave behind the others, or removes it; a full team stays as it is. */
+export function toggleMember(team: number[], id: number): number[] {
+  if (team.includes(id)) return team.filter((x) => x !== id)
+  return team.length < TEAM_SIZE ? [...team, id] : team
+}
+
+/** Swaps a member with the one in front of it. */
+export function moveForward(team: number[], index: number): number[] {
+  if (index < 1 || index >= team.length) return team
+  const out = [...team]
+  ;[out[index - 1], out[index]] = [out[index], out[index - 1]]
+  return out
+}
+
+/** What every fighter has left after the first `shown` strikes. */
+export function hpAfter(result: FightResult, shown: number): number[] {
+  const hp = [...result.team, ...result.monsters].map((c) => c.hp)
+  for (const s of result.strikes.slice(0, shown)) hp[s.at] = s.hp_left
+  return hp
+}

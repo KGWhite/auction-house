@@ -91,6 +91,7 @@ function receive(queryClient: QueryClient, viewer: Viewer | null, viewerName: st
         if (before && before.inbox_count !== me.inbox_count) {
           void queryClient.invalidateQueries({ queryKey: ['inbox', viewer] })
           void queryClient.invalidateQueries({ queryKey: ['roster', viewer] })
+          void queryClient.invalidateQueries({ queryKey: ['dungeon', viewer] })
         }
       })
       return

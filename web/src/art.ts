@@ -19,6 +19,15 @@ export const SLAVE_NAMES: Record<string, readonly string[]> = {
   net: ['見習網鬥士', '三叉戟士', '疾影獵手', '海神之戟'],
 }
 
+/** The scenes of internal/dungeon/floors.go, ten floors each; the art files are named <number>.svg and <number>-boss.svg. */
+export const REGIONS = ['地下獸欄', '廢棄水道', '骸骨墓道', '熔火鍛坊', '迷宮深處', '冥府之門'] as const
+
+const monsterFiles = import.meta.glob<string>('./assets/monsters/*.svg', { eager: true, import: 'default', query: '?url' })
+
+export function monsterArt(art: string): string | undefined {
+  return monsterFiles[`./assets/monsters/${art}.svg`]
+}
+
 const slaveFiles = import.meta.glob<string>('./assets/slaves/*.svg', { eager: true, import: 'default', query: '?url' })
 const files = import.meta.glob<string>('./assets/items/*.svg', { eager: true, import: 'default', query: '?url' })
 
