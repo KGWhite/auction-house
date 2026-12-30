@@ -165,8 +165,11 @@ export function useLiveUpdates(
 
     onVisibility()
     document.addEventListener('visibilitychange', onVisibility)
+    // Do not sit out the reconnect delay when the network is back.
+    window.addEventListener('online', onVisibility)
     return () => {
       document.removeEventListener('visibilitychange', onVisibility)
+      window.removeEventListener('online', onVisibility)
       close()
     }
     // path and viewerId identify the viewer; the object itself changes on every render.

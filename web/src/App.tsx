@@ -7,12 +7,14 @@ import { DungeonPanel } from './components/DungeonPanel'
 import { FilterBar } from './components/FilterBar'
 import { InboxPanel } from './components/InboxPanel'
 import { Nav } from './components/Nav'
+import { NewVersion } from './components/NewVersion'
 import { Notices } from './components/Notices'
 import { SlavesPanel } from './components/SlavesPanel'
 import { StatusBar } from './components/StatusBar'
 import { secondsAgo } from './format'
 import { useLiveUpdates, withLatest } from './live'
 import { useNotices } from './notices'
+import { useNewVersion, useOnline } from './pwa'
 import { showView, useView } from './view'
 import type { Filters, Session, User, Viewer } from './types'
 
@@ -64,6 +66,8 @@ export default function App() {
   const logout = useMutation({ mutationFn: api.logout, onSuccess: () => setPlayer(null) })
 
   const live = useLiveUpdates(sessionQuery.isSuccess, viewer, viewerName, (changes) => onChanges(changes))
+  const online = useOnline()
+  const newVersion = useNewVersion(live)
   const refetchInterval = live ? false : POLL_MS
 
   const meQuery = useQuery({
@@ -140,7 +144,7 @@ export default function App() {
         entrance={loggedOut}
         player={player}
         viewer={viewer}
-        me={viewer ? me : undefined}
+        me={viewer && online ? me : undefined}
         devMode={devMode}
         users={users}
         impersonatedId={impersonatedId}
@@ -148,42 +152,51 @@ export default function App() {
         onImpersonate={setImpersonatedId}
         onLogout={() => logout.mutate()}
       />
-      {viewer && <Nav view={view} inboxCount={meQuery.data?.inbox_count} />}
+      {viewer && <Nav view={view} inboxCount={online ? meQuery.data?.inbox_count : undefined} />}
       <main className={`relative mx-auto max-w-6xl space-y-5 px-3 pb-10 sm:px-4 ${loggedOut ? '-mt-36 sm:-mt-64' : 'pt-5'}`}>
-        {failed && (
+        {!online && (
+          <div role="alert" className="slab border-l-4 border-pompeii px-4 py-6 text-center">
+            <p className="text-xl font-bold text-pompeii">沒有網路連線</p>
+            <p className="mt-2 text-sm text-balance">拍賣價格隨時在變，所以先不顯示。恢復連線後會自動更新。</p>
+          </div>
+        )}
+        {online && failed && (
           <div role="alert" className="slab border-l-4 border-pompeii px-4 py-3 text-sm font-medium text-pompeii">
             無法連線到伺服器，請稍後再試。
           </div>
         )}
-        {loggedOut && <AuthPanel onLoggedIn={setPlayer} />}
-        {/* Kept while another view is open, so that a half typed bid survives. */}
-        <div className={view === 'auctions' ? 'space-y-5' : 'hidden'}>
-          <FilterBar filters={filters} ownBracket={viewer ? meQuery.data?.level_bracket : undefined} live={live} secondsSinceUpdate={updatedAgo} onChange={setFilters} />
-          <AuctionTable auctions={auctionsQuery.data ?? []} me={meQuery.data} viewer={viewer} roster={viewer ? rosterQuery.data : undefined} slaveId={slaveId} onSelectSlave={setSlaveId} />
+        {/* Hidden rather than removed, so that a half typed bid survives. */}
+        <div className={online ? 'space-y-5' : 'hidden'}>
+          {loggedOut && <AuthPanel onLoggedIn={setPlayer} />}
+          {/* Kept while another view is open, so that a half typed bid survives. */}
+          <div className={view === 'auctions' ? 'space-y-5' : 'hidden'}>
+            <FilterBar filters={filters} ownBracket={viewer ? meQuery.data?.level_bracket : undefined} live={live} secondsSinceUpdate={updatedAgo} onChange={setFilters} />
+            <AuctionTable auctions={auctionsQuery.data ?? []} me={meQuery.data} viewer={viewer} roster={viewer ? rosterQuery.data : undefined} slaveId={slaveId} onSelectSlave={setSlaveId} />
+          </div>
+          {viewer && view === 'slaves' && (
+            <SlavesPanel
+              key={`${viewer.id}:${viewer.impersonated}`}
+              viewer={viewer}
+              roster={rosterQuery.data}
+              failed={rosterQuery.isError}
+              selectedId={slaveId}
+              onSelect={setSlaveId}
+              onShowAuctions={showAuctions}
+            />
+          )}
+          {viewer && view === 'dungeon' && (
+            <DungeonPanel
+              key={`${viewer.id}:${viewer.impersonated}`}
+              viewer={viewer}
+              dungeon={dungeonQuery.data}
+              secondsSinceUpdate={secondsAgo(dungeonQuery.dataUpdatedAt, now)}
+              failed={dungeonQuery.isError}
+              onShowSlave={showSlave}
+              onShowAuctions={showAuctions}
+            />
+          )}
+          {viewer && view === 'inbox' && <InboxPanel items={inboxQuery.data ?? []} roster={rosterQuery.data} onShowSlave={showSlave} />}
         </div>
-        {viewer && view === 'slaves' && (
-          <SlavesPanel
-            key={`${viewer.id}:${viewer.impersonated}`}
-            viewer={viewer}
-            roster={rosterQuery.data}
-            failed={rosterQuery.isError}
-            selectedId={slaveId}
-            onSelect={setSlaveId}
-            onShowAuctions={showAuctions}
-          />
-        )}
-        {viewer && view === 'dungeon' && (
-          <DungeonPanel
-            key={`${viewer.id}:${viewer.impersonated}`}
-            viewer={viewer}
-            dungeon={dungeonQuery.data}
-            secondsSinceUpdate={secondsAgo(dungeonQuery.dataUpdatedAt, now)}
-            failed={dungeonQuery.isError}
-            onShowSlave={showSlave}
-            onShowAuctions={showAuctions}
-          />
-        )}
-        {viewer && view === 'inbox' && <InboxPanel items={inboxQuery.data ?? []} roster={rosterQuery.data} onShowSlave={showSlave} />}
       </main>
       <Notices
         notices={notices}
@@ -193,7 +206,9 @@ export default function App() {
           showView('auctions')
         }}
         onShowSlave={showSlave}
-      />
+      >
+        {newVersion.available && <NewVersion onDismiss={newVersion.dismiss} />}
+      </Notices>
     </div>
   )
 }
