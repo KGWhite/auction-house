@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"unicode/utf8"
 
 	"auctionhouse/internal/auction"
 	"auctionhouse/internal/gear"
@@ -225,6 +226,10 @@ func idempotencyKey(w http.ResponseWriter, r *http.Request) (string, bool) {
 	}
 	if len(key) > maxIdempotencyKeyLen {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Idempotency-Key is too long")
+		return "", false
+	}
+	if !utf8.ValidString(key) { // PostgreSQL cannot store it
+		writeError(w, http.StatusBadRequest, "invalid_request", "Idempotency-Key is not valid UTF-8")
 		return "", false
 	}
 	return key, true
