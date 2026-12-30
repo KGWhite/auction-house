@@ -91,7 +91,7 @@ sudo auction install
 
 ## 4. 更新
 
-先在 GitHub 確認 `main` 最新的檢查是綠色勾勾，再登入主機執行：
+可以每次自己執行指令，也可以開啟[自動更新](#自動更新)。手動更新時，先在 GitHub 確認 `main` 最新的檢查是綠色勾勾，再登入主機執行：
 
 ```bash
 sudo auction update
@@ -112,6 +112,39 @@ sudo auction rollback
 ```
 
 如果那次更新改過資料庫結構，資料也會回到更新前，之後的遊玩紀錄會消失。執行前會先說明並請你確認。
+
+### 自動更新
+
+開啟後，在 GitHub 按下合併就好，不必再登入主機。每台主機各自開關，預設關閉：
+
+```bash
+sudo auction auto-update on
+```
+
+已經在執行的主機如果還沒有這個指令，先執行最後一次 `sudo auction update`。
+
+主機每 2 分鐘查看一次 GitHub。`main` 有新版而且自動檢查是綠色勾勾時，執行和手動更新相同的流程，包含更新前備份與失敗自動回復。
+從合併到更新完成通常是 5–15 分鐘，其中玩家只會中斷不到一分鐘。
+
+| 情況 | 會怎麼做 |
+| --- | --- |
+| 連續合併好幾個 PR | 盡量合成一次更新 |
+| 只改文件、測試或 `deploy.sh` | 直接換上，遊戲不中斷 |
+| 自動檢查沒有通過 | 不安裝。重新執行檢查並通過後，半小時內會裝上 |
+| 新版啟動失敗 | 回到前一版，不再重試這一版，等下一次合併 |
+| 建置失敗（例如網路問題） | 玩家不受影響，每小時重試，最多 3 次 |
+| 執行過 `sudo auction rollback` | 跳過退回的那一版，等下一次合併 |
+| 正在手動更新、備份或還原 | 等它做完 |
+
+- **能合併到 `main` 的人，等於能在主機上以最高權限執行任何程式**，請為 GitHub 帳號開啟[兩步驟驗證](https://github.com/settings/security)。
+- 更新時間就是合併時間，玩家正多的時候請晚一點再合併。
+- 設定過[通知](#監控與通知)時，更新成功或失敗都會通知。沒有設定也能自動更新，用下面的指令看最近的結果：
+
+```bash
+sudo auction auto-update
+```
+
+關閉後仍可手動更新：`sudo auction auto-update off`。
 
 ## 5. 備份
 
@@ -154,6 +187,7 @@ sudo auction restore ~/auction.dump
 | 想做的事 | 指令 |
 | --- | --- |
 | 查看是否正常 | `sudo auction status` |
+| 查看自動更新的結果 | `sudo auction auto-update` |
 | 看在線人數與主機負載 | `sudo auction monitor` |
 | 看即時紀錄（按 Ctrl+C 離開） | `sudo make -C /opt/auction-house logs` |
 | 玩家忘記密碼 | `sudo make -C /opt/auction-house reset-password NAME=玩家名稱` |

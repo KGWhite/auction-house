@@ -16,6 +16,7 @@ usage() {
 
   install            第一次安裝（可以重複執行）
   update             更新到 GitHub 上 main 的最新版，失敗時自動回到前一版
+  auto-update        查看自動更新；on 開啟（合併到 main 後幾分鐘內更新），off 關閉
   rollback           手動回到更新前的版本
   backup             立刻備份資料庫
   restore [備份檔]   還原資料庫（不指定時列出備份讓你選）
@@ -28,6 +29,7 @@ TXT
 # ------------------------------------------------------------------ helpers
 
 LOG=/dev/null
+BUSY=75 # exit status: nothing is wrong, try again later
 STATE=backups/last-update
 SERVICES=(server worker web tools)
 
@@ -72,7 +74,7 @@ lock() { # lock SECONDS: one operation at a time
   mkdir -p backups
   chmod 700 backups # password hashes
   exec 9>backups/.lock
-  flock -w "$1" 9 || die "另一個安裝、更新、備份或還原還在執行，請稍後再試。"
+  flock -w "$1" 9 || { say "錯誤：另一個安裝、更新、備份或還原還在執行，請稍後再試。"; exit "$BUSY"; }
 }
 
 need_install() {
@@ -414,6 +416,12 @@ load_state() {
   . "./$STATE"
 }
 
+# Whether going from commit $1 to $2 needs new images or a restart. The rest is
+# not part of the running game, so the checkout can simply move on.
+game_changed() {
+  ! git diff --quiet "$1" "$2" -- . ':!docs' ':!*.md' ':!.github' ':!k6' ':!tests' ':!*_test.go' ':!*.test.ts' ':!Makefile' ':!deploy.sh'
+}
+
 # Puts the version before the update back. Every step may be repeated, so an
 # interrupted rollback can be started again.
 go_back() {
@@ -453,14 +461,21 @@ go_back() {
 }
 
 update_failed() {
-  local code=$?
+  local code=$? retry=
   trap - EXIT
+  exec >&3 2>&3
   trap '' INT TERM
   [ "$code" -ne 0 ] || code=1
   set +e
   say "更新沒有成功，正在回到前一版……"
+  # NEW in a rolled-back state is a version that auto-update must not try again.
+  # A failed build did not disturb anyone, and a shutdown is not its fault.
+  [ "$PHASE" != building ] && [ "$(systemctl is-system-running 2>/dev/null)" != stopping ] || retry=yes
   if go_back; then
+    [ -z "$retry" ] || NEW=
     save_state rolled-back
+    keep_newest before-update 5
+    keep_newest before-rollback 5
     say "已回到前一版（$(git log -1 --format='%h %s')）。資料庫：${LOST:-沒有遺失任何資料。}"
     say "請把上面的錯誤訊息貼給 Claude。完整紀錄：$LOG"
   else
@@ -470,7 +485,7 @@ update_failed() {
   exit "$code"
 }
 
-cmd_update() {
+cmd_update() { # auto-update adds: --auto COMMIT, the only one it may install
   need_install
   lock 5
   start_log update
@@ -486,10 +501,16 @@ cmd_update() {
   quiet "檢查新版本" git fetch origin main
   OLD=$(git rev-parse HEAD)
   NEW=$(git rev-parse FETCH_HEAD)
+  if [ "${1:-}" = --auto ] && [ "$NEW" != "$2" ]; then exit "$BUSY"; fi # merged just now, not checked yet
   if [ "$OLD" = "$NEW" ]; then say "已經是最新版（$(git log -1 --format='%h %s')）。"; return; fi
   git merge-base --is-ancestor "$OLD" "$NEW" || die "主機上的版本不在 main 的歷史中，無法直接更新。"
   say "這次更新包含："
   say "$(git log --first-parent --format='  %h %s' "$OLD..$NEW" | sed -n '1,15p')"
+  if ! game_changed "$OLD" "$NEW"; then
+    git reset -q --hard "$NEW"
+    say "更新完成（$(git log -1 --format='%h %s')）。這次沒有改到遊戲本身，不需要暫停。"
+    return
+  fi
 
   [ -n "$(docker compose ps -q --status running postgres)" ] || die "資料庫沒有在執行。請先執行：sudo make up"
   local old_pg new_pg site_was_ok=yes books_were_ok=yes started
@@ -507,6 +528,7 @@ cmd_update() {
   DUMP_FILE='' OLD_SCHEMA=''
   save_state building
   trap '' HUP
+  exec 3>&1 # a signal can arrive while the output of a step is being redirected
   trap update_failed EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
@@ -544,6 +566,8 @@ cmd_update() {
   # Images of this project that no tag uses any more, and old build cache.
   docker image prune -f --filter "label=com.docker.compose.project=$(docker compose config --format json | sed -n 's/^  "name": "\(.*\)",$/\1/p')" >>"$LOG" 2>&1 || true
   docker builder prune -f --filter until=336h >>"$LOG" 2>&1 || true
+  # Frequent updates would otherwise add up within those two weeks.
+  docker builder prune -f --max-used-space 10GB >>"$LOG" 2>&1 || true
 }
 
 cmd_rollback() {
@@ -570,6 +594,9 @@ cmd_rollback() {
   save_state rolled-back
   keep_newest before-rollback 5
   say "已回到前一版。注意：再次執行 update 會重新裝上 main 的最新版。"
+  if auto_update_on; then
+    say "自動更新會跳過剛才退回的版本，等下一次合併才更新。想先停在這一版，請執行：sudo auction auto-update off"
+  fi
 }
 
 # --------------------------------------------------------- backup, restore
@@ -624,7 +651,7 @@ cmd_restore() {
   say "→ 還原 $(basename "$file")"
   load_dump "$file" "$old_db"
   # Going back over the last update would need its dump, which no longer fits.
-  if [ -n "$PHASE" ]; then save_state rolled-back; fi
+  if [ -n "$PHASE" ]; then NEW='' && save_state rolled-back; fi
   quiet "啟動遊戲" start_backend
   quiet "開放玩家進入" let_players_in
   trap - EXIT INT
@@ -917,6 +944,232 @@ cmd_monitor() {
   esac
 }
 
+# ------------------------------------------------------------- auto-update
+#
+# A systemd timer runs `auto-update --tick` every two minutes. When main has a new
+# commit whose CI run succeeded, it runs `update` for exactly that commit. The host
+# asks GitHub, so no port is opened and GitHub holds no key to the host.
+
+AUTO=backups/auto-update
+AUTO_TIMER=/etc/systemd/system/auction-update.timer
+
+auto_update_on() { systemctl is-active --quiet auction-update.timer 2>/dev/null; }
+
+# TARGET: newest commit seen on main, SEEN: since when, WAIT: do nothing before,
+# TRIES: failures that disturbed nobody, TOLD: last kind of message sent about it,
+# RESULT: last message, CHECKED: when GitHub last answered.
+TARGET='' SEEN=0 WAIT=0 TRIES=0 TOLD='' RESULT='' CHECKED=0
+save_auto() {
+  printf '%s=%q\n' TARGET "$TARGET" SEEN "$SEEN" WAIT "$WAIT" TRIES "$TRIES" \
+    TOLD "$TOLD" RESULT "$RESULT" CHECKED "$CHECKED" >"$AUTO.new"
+  mv "$AUTO.new" "$AUTO"
+}
+load_auto() {
+  [ -f "$AUTO" ] || return 0
+  # shellcheck disable=SC1090 # written by save_auto
+  . "./$AUTO"
+}
+
+# report KIND ICON TEXT: remembers TEXT and sends it, once per kind and commit.
+report() {
+  local text
+  [ "$TOLD" != "$1" ] || return 0
+  text=$(tr -d '"\\\000-\037' <<<"$3") # send_alert puts it in JSON
+  say "$text"
+  TOLD=$1
+  RESULT="$(date '+%m-%d %H:%M') $text"
+  save_auto
+  send_alert "$2 拍賣行：$text" || say "通知沒有送出。"
+}
+
+# The title of the pull request, not "Merge pull request #1 from ...".
+describe() {
+  local subject body
+  subject=$(git log -1 --format=%s "$1")
+  body=$(git log -1 --format=%b "$1")
+  if [[ $subject = "Merge pull request "* ]] && [ -n "$body" ]; then subject=${body%%$'\n'*}; fi
+  printf '%s %s' "$(git rev-parse --short "$1")" "$subject"
+}
+
+# ci_result COMMIT: success, failure, pending or unknown. GitHub answers 60 such
+# questions per hour and address without a login; looking for commits is not limited.
+ci_result() {
+  local repo reply
+  repo=$(git remote get-url origin)
+  repo=${repo%.git}
+  repo=${repo#*github.com[:/]}
+  reply=$(curl -fsS --max-time 20 -H 'Accept: application/vnd.github+json' \
+    "https://api.github.com/repos/$repo/actions/workflows/ci.yml/runs?branch=main&event=push&per_page=1&head_sha=$1") ||
+    { echo unknown; return; }
+  # The first match is the run's own; quotes inside texts are escaped.
+  if ! [[ $reply =~ \"status\":\ *\"([a-z_]+)\" ]]; then echo pending; return; fi
+  if [ "${BASH_REMATCH[1]}" != completed ]; then echo pending; return; fi
+  if [[ $reply =~ \"conclusion\":\ *\"success\" ]]; then echo success; else echo failure; fi
+}
+
+auto_update_tick() {
+  local now head newest result out code=0 reason
+  now=$(date +%s)
+  export GIT_TERMINAL_PROMPT=0
+  mkdir -p backups
+  chmod 700 backups
+  load_auto
+
+  # Held only while the state is read; `update` takes it again.
+  exec 9>backups/.lock
+  flock -n 9 || return 0
+  load_state
+  head=$(git rev-parse HEAD)
+  exec 9>&-
+  case "$PHASE" in
+    '' | done | rolled-back) ;;
+    *) report interrupted ⚠️ "上一次更新中途中斷，自動更新已暫停。請在主機執行：sudo auction rollback"; return ;;
+  esac
+
+  newest=$(timeout 60 git ls-remote origin refs/heads/main | cut -f1) || return 0
+  [ -n "$newest" ] || return 0
+  CHECKED=$now
+  if [ "$newest" != "$TARGET" ]; then
+    # Left for the next run, so that merges in quick succession become one update.
+    TARGET=$newest SEEN=$now WAIT=0 TRIES=0 TOLD=''
+    save_auto
+    return
+  fi
+  save_auto
+  if [ "$newest" = "$head" ] || [ "$now" -lt "$WAIT" ]; then return; fi
+
+  timeout 300 git fetch -q origin main || return 0
+  git cat-file -e "$newest" 2>/dev/null || return 0
+  if [ "$PHASE" = rolled-back ] && [ -n "$NEW" ] && ! game_changed "$NEW" "$newest"; then return; fi
+
+  result=$(ci_result "$newest")
+  if [ "$result" != success ]; then
+    # Somebody may run the checks again, so look again now and then.
+    if [ "$result" = failure ] || [ $((now - SEEN)) -ge 1200 ]; then WAIT=$((now + 1800)); fi
+    save_auto
+    if [ "$result" = failure ]; then
+      report ci ⚠️ "$(describe "$newest") 的自動檢查沒有通過，所以沒有安裝。遊戲維持原本的版本。"
+    elif [ $((now - SEEN)) -ge 3600 ]; then
+      report ci ⚠️ "$(describe "$newest") 等了一小時還沒有自動檢查的結果，所以還沒有安裝。遊戲維持原本的版本。"
+    fi
+    return
+  fi
+
+  # A new process, because `update` relies on errexit and exits by itself. On a
+  # shutdown both get the signal, and this one waits until the other has gone back.
+  trap : TERM
+  out=$(mktemp)
+  "$PWD/deploy.sh" update --auto "$newest" >"$out" 2>&1 </dev/null || code=$?
+  cat "$out"
+  reason=$(grep -E '^(錯誤|已回到前一版)' "$out" | tail -n 1) || true
+  rm -f "$out"
+  if [ "$code" = "$BUSY" ]; then return; fi
+  PHASE='' NEW=''
+  load_state
+  if [ "$code" = 0 ]; then
+    if game_changed "$head" "$newest"; then
+      report updated ✅ "已自動更新到 $(describe "$newest")"
+    else
+      RESULT="$(date '+%m-%d %H:%M') 已更新到 $(describe "$newest")（沒有改到遊戲，不用暫停）"
+      save_auto
+    fi
+    return
+  fi
+  case "$PHASE" in
+    '' | done | rolled-back) ;;
+    *)
+      report interrupted ⚠️ "自動更新到 $(describe "$newest") 失敗，也沒有成功回到前一版，玩家可能無法進入。請在主機執行：sudo auction rollback"
+      return
+      ;;
+  esac
+  if [ "$PHASE" = rolled-back ] && [ "$NEW" = "$newest" ]; then
+    report failed ⚠️ "自動更新到 $(describe "$newest") 失敗，不會再試這一版。${reason:-已回到前一版。}"
+    return
+  fi
+  # Players noticed nothing. It may be a network problem, so try again, not forever.
+  TRIES=$((TRIES + 1))
+  WAIT=$((now + 3600))
+  if [ "$TRIES" -ge 3 ]; then WAIT=99999999999; fi
+  save_auto
+  if [ "$TRIES" -lt 3 ]; then
+    report not-installed ⚠️ "$(describe "$newest") 還沒有裝上，遊戲不受影響，一小時後會再試。$reason"
+  else
+    report gave-up ⚠️ "$(describe "$newest") 試了 3 次都沒有裝上，遊戲不受影響，等下一次合併再試。$reason"
+  fi
+}
+
+show_auto_update() {
+  if ! auto_update_on; then echo "自動更新：關閉。開啟：sudo auction auto-update on"; return; fi
+  load_auto
+  if [ "$CHECKED" = 0 ]; then
+    echo "自動更新：開啟，還沒有查看過 GitHub，請幾分鐘後再看"
+  else
+    echo "自動更新：開啟，最近一次查看 GitHub 是 $(date -d "@$CHECKED" '+%m-%d %H:%M')"
+  fi
+  [ -n "$RESULT" ] || return 0
+  local logs=(backups/logs/update-*.log)
+  echo "  最近的結果：$RESULT"
+  [ ! -f "${logs[-1]}" ] || echo "  最近一次更新的紀錄：$PWD/${logs[-1]}"
+}
+
+cmd_auto-update() {
+  need_install
+  case "${1:-}" in
+    --tick) auto_update_tick ;;
+    '')
+      echo "目前版本：$(describe HEAD)"
+      show_auto_update
+      ;;
+    on)
+      [ -d /run/systemd/system ] || die "這台主機沒有 systemd，無法定時檢查。"
+      [[ $(git remote get-url origin) = *github.com[:/]* ]] || die "程式不是從 GitHub 下載的，無法自動更新。"
+      lock 5
+      rm -f "$AUTO" # a version that was given up may be tried again
+      # HOME: docker compose build keeps its settings there. Stopping takes as long
+      # as going back to the previous version.
+      cat >/etc/systemd/system/auction-update.service <<TXT
+[Unit]
+Description=Update the Auction House server when main has a new version
+Wants=network-online.target
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=$PWD/deploy.sh auto-update --tick
+Environment=HOME=/root
+TimeoutStartSec=1h
+TimeoutStopSec=10min
+# One line per run would fill the journal; what the script says is kept.
+SyslogLevel=notice
+LogLevelMax=notice
+TXT
+      # Not at the second at which the monitor runs, which skips while the lock is held.
+      cat >"$AUTO_TIMER" <<'TXT'
+[Unit]
+Description=Look for a new version of the Auction House every two minutes
+
+[Timer]
+OnCalendar=*-*-* *:0/2:35
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target
+TXT
+      chmod 644 /etc/systemd/system/auction-update.service "$AUTO_TIMER"
+      quiet "設定每 2 分鐘查看一次 GitHub" systemctl daemon-reload
+      systemctl enable --now auction-update.timer >>"$LOG" 2>&1
+      echo "自動更新已開啟。合併到 main 而且檢查通過後，幾分鐘內會自動更新。查看：sudo auction auto-update"
+      echo "能合併到 main 的人，等於能在這台主機執行任何程式，請確認你的 GitHub 帳號已開啟兩步驟驗證。"
+      [ -n "$(setting ALERT_URL)" ] || echo "目前沒有設定通知，更新成功或失敗都不會通知你。設定：sudo auction monitor on 通知網址"
+      ;;
+    off)
+      systemctl disable --now auction-update.timer >/dev/null 2>&1 || true
+      echo "自動更新已關閉。如果有更新正在進行，它會先做完。手動更新：sudo auction update"
+      ;;
+    *) die "用法：sudo auction auto-update [on | off]" ;;
+  esac
+}
+
 cmd_status() {
   need_install
   local newest age
@@ -924,7 +1177,13 @@ cmd_status() {
   echo "版本：$(git log -1 --format='%h %s（%cd）' --date=short)"
   case "$PHASE" in
     '' | done | rolled-back) ;;
-    *) echo "注意：上一次更新中途中斷，請執行 sudo auction rollback" ;;
+    *)
+      if flock -n backups/.lock true; then
+        echo "注意：上一次更新中途中斷，請執行 sudo auction rollback"
+      else
+        echo "正在更新，完成前請不要關機。"
+      fi
+      ;;
   esac
   docker compose ps -a --format 'table {{.Service}}\t{{.Status}}'
   if site_ok; then echo "網站：https://$(setting SITE_DOMAIN) 正常"; else echo "網站：https://$(setting SITE_DOMAIN) 沒有正常回應"; fi
@@ -939,6 +1198,7 @@ cmd_status() {
     [ "$age" -lt 30 ] || echo "注意：超過一天沒有備份，請查看 systemctl status auction-backup"
   fi
   if ! monitor_on; then echo "監控：關閉。開啟：sudo auction monitor on"; else echo "監控：開啟，數字請執行 sudo auction monitor"; fi
+  show_auto_update
   df -h --output=avail,pcent / | awk 'NR == 2 {print "磁碟：剩餘 " $1 "，已使用 " $2}'
 }
 
@@ -947,7 +1207,7 @@ main() {
   cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
   local command=${1:-}
   case "$command" in
-    install | update | rollback | backup | restore | test-mode | monitor | status) ;;
+    install | update | auto-update | rollback | backup | restore | test-mode | monitor | status) ;;
     *) usage; [ -z "$command" ] && exit 0 || exit 2 ;;
   esac
   [ "$(id -u)" = 0 ] || { echo "請加上 sudo 執行。"; exit 1; }

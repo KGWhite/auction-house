@@ -194,7 +194,7 @@ make demo-race
 Dockerfile        多階段建置：server、worker、tools、web
 docker-compose.yml 服務與開發工具容器（profiles: tools、dev、bench）
 docker-compose.prod.yml 公開上線時加上 HTTPS（caddy）並關閉其他埠
-deploy.sh         主機上的安裝、更新、備份與還原（docs/deploy.md）
+deploy.sh         主機上的安裝、更新（手動或自動）、備份與還原（docs/deploy.md）
 docker/           nginx.conf、Caddyfile、Caddyfile.behind-proxy、migrate.sh、pg-upgrade.sh
 cmd/server/       API 伺服器
 cmd/worker/       背景工作者（結算與刷新）
