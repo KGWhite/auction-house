@@ -1,8 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useState } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError, api } from './api'
 import { AuctionTable } from './components/AuctionTable'
+import { AuthPage } from './components/AuthPage'
 import { AuthPanel } from './components/AuthPanel'
+import { DevPicker } from './components/DevPicker'
 import { DungeonPanel } from './components/DungeonPanel'
 import { FilterBar } from './components/FilterBar'
 import { InboxPanel } from './components/InboxPanel'
@@ -15,7 +17,7 @@ import { secondsAgo } from './format'
 import { useLiveUpdates, withLatest } from './live'
 import { useNotices } from './notices'
 import { useNewVersion, useOnline } from './pwa'
-import { showView, useView } from './view'
+import { authModeFromPath, navigate, redirectFor, showView, usePath, useView } from './view'
 import type { Filters, Session, User, Viewer } from './types'
 
 // Only while the event stream is down.
@@ -42,6 +44,8 @@ export default function App() {
     staleTime: Infinity,
     // Nothing works without it, so keep trying when the server is unreachable.
     refetchInterval: (q) => (q.state.status === 'error' ? POLL_MS : false),
+    // The login page has no event stream to tell that another tab logged in.
+    refetchOnWindowFocus: (q) => (q.state.data?.player === null ? 'always' : false),
   })
   const player = sessionQuery.data?.player ?? null
   const devMode = sessionQuery.data?.dev_mode ?? false
@@ -65,7 +69,21 @@ export default function App() {
   }
   const logout = useMutation({ mutationFn: api.logout, onSuccess: () => setPlayer(null) })
 
-  const live = useLiveUpdates(sessionQuery.isSuccess, viewer, viewerName, (changes) => onChanges(changes))
+  // The address follows the session: the login page without a player, else the game.
+  const path = usePath()
+  const view = useView()
+  const loggedOut = sessionQuery.data !== undefined && viewer === null
+  const loggedOutHere = !logout.isIdle
+  const [hasPlayed, setHasPlayed] = useState(false)
+  useLayoutEffect(() => {
+    if (viewer !== null) setHasPlayed(true)
+    else if (!loggedOut) return // not known yet
+    // Whoever logs in after a logout starts at the auctions.
+    const url = redirectFor(viewer !== null, path, loggedOut && loggedOutHere ? '' : window.location.hash)
+    if (url) navigate(url, 'replace')
+  }, [viewer !== null, loggedOut, loggedOutHere, path])
+
+  const live = useLiveUpdates(viewer !== null, viewer, viewerName, (changes) => onChanges(changes))
   const online = useOnline()
   const newVersion = useNewVersion(live)
   const refetchInterval = live ? false : POLL_MS
@@ -80,7 +98,7 @@ export default function App() {
   const auctionsQuery = useQuery({
     queryKey: ['auctions', viewer, filters],
     queryFn: async () => withLatest(await api.auctions(viewer, filters), viewerName, filters.sort),
-    enabled: sessionQuery.isSuccess,
+    enabled: viewer !== null,
     refetchInterval,
     placeholderData: keepPreviousData,
   })
@@ -92,7 +110,6 @@ export default function App() {
     refetchInterval,
   })
 
-  const view = useView(viewer !== null)
   const rosterQuery = useQuery({
     queryKey: ['roster', viewer],
     queryFn: () => api.roster(viewer!),
@@ -118,7 +135,7 @@ export default function App() {
   const { notices, onChanges, dismiss } = useNotices(viewer?.id, viewerName, ownRows, inboxQuery.data, meQuery.data)
 
   // The session ended (expired, or logged out in another tab): ask who we are,
-  // which brings back the login form.
+  // which leads to the login page.
   const sessionEnded = meQuery.error instanceof ApiError && meQuery.error.status === 401
   useEffect(() => {
     if (sessionEnded) void queryClient.invalidateQueries({ queryKey: ['session'] })
@@ -136,15 +153,54 @@ export default function App() {
   const updatedAgo = auctionsQuery.dataUpdatedAt > 0 ? secondsAgo(auctionsQuery.dataUpdatedAt, now) : null
   const failed = sessionQuery.isError || (meQuery.isError && !sessionEnded) || auctionsQuery.isError || logout.isError
 
-  const loggedOut = sessionQuery.isSuccess && viewer === null
+  const alerts = (
+    <>
+      {!online && (
+        <div role="alert" className="slab border-l-4 border-pompeii px-4 py-6 text-center">
+          <p className="text-xl font-bold text-pompeii">沒有網路連線</p>
+          <p className="mt-2 text-sm text-balance">拍賣價格隨時在變，所以先不顯示。恢復連線後會自動更新。</p>
+        </div>
+      )}
+      {online && failed && (
+        <div role="alert" className="slab border-l-4 border-pompeii px-4 py-3 text-sm font-medium text-pompeii">
+          無法連線到伺服器，請稍後再試。
+        </div>
+      )}
+    </>
+  )
+
+  // Also while it is not known yet whether somebody is logged in; then without the form.
+  if (viewer === null) {
+    return (
+      <AuthPage>
+        {alerts}
+        {loggedOut && (
+          <div className={online ? 'space-y-4' : 'hidden'}>
+            <AuthPanel
+              mode={authModeFromPath(path) ?? 'login'}
+              sessionEnded={hasPlayed && !loggedOutHere}
+              onLoggedIn={(p) => {
+                logout.reset()
+                setPlayer(p)
+              }}
+            />
+            {devMode && (
+              <div className="on-dark flex justify-center rounded-sm bg-wine p-3">
+                <DevPicker users={users} impersonatedId={impersonatedId} onImpersonate={setImpersonatedId} />
+              </div>
+            )}
+          </div>
+        )}
+      </AuthPage>
+    )
+  }
 
   return (
     <div className="min-h-screen">
       <StatusBar
-        entrance={loggedOut}
         player={player}
         viewer={viewer}
-        me={viewer && online ? me : undefined}
+        me={online ? me : undefined}
         devMode={devMode}
         users={users}
         impersonatedId={impersonatedId}
@@ -152,28 +208,17 @@ export default function App() {
         onImpersonate={setImpersonatedId}
         onLogout={() => logout.mutate()}
       />
-      {viewer && <Nav view={view} inboxCount={online ? meQuery.data?.inbox_count : undefined} />}
-      <main className={`relative mx-auto max-w-6xl space-y-5 px-3 pb-10 sm:px-4 ${loggedOut ? '-mt-36 sm:-mt-64' : 'pt-5'}`}>
-        {!online && (
-          <div role="alert" className="slab border-l-4 border-pompeii px-4 py-6 text-center">
-            <p className="text-xl font-bold text-pompeii">沒有網路連線</p>
-            <p className="mt-2 text-sm text-balance">拍賣價格隨時在變，所以先不顯示。恢復連線後會自動更新。</p>
-          </div>
-        )}
-        {online && failed && (
-          <div role="alert" className="slab border-l-4 border-pompeii px-4 py-3 text-sm font-medium text-pompeii">
-            無法連線到伺服器，請稍後再試。
-          </div>
-        )}
+      <Nav view={view} inboxCount={online ? meQuery.data?.inbox_count : undefined} />
+      <main className="relative mx-auto max-w-6xl space-y-5 px-3 pt-5 pb-10 sm:px-4">
+        {alerts}
         {/* Hidden rather than removed, so that a half typed bid survives. */}
         <div className={online ? 'space-y-5' : 'hidden'}>
-          {loggedOut && <AuthPanel onLoggedIn={setPlayer} />}
           {/* Kept while another view is open, so that a half typed bid survives. */}
           <div className={view === 'auctions' ? 'space-y-5' : 'hidden'}>
-            <FilterBar filters={filters} ownBracket={viewer ? meQuery.data?.level_bracket : undefined} live={live} secondsSinceUpdate={updatedAgo} onChange={setFilters} />
-            <AuctionTable auctions={auctionsQuery.data ?? []} me={meQuery.data} viewer={viewer} roster={viewer ? rosterQuery.data : undefined} slaveId={slaveId} onSelectSlave={setSlaveId} />
+            <FilterBar filters={filters} ownBracket={meQuery.data?.level_bracket} live={live} secondsSinceUpdate={updatedAgo} onChange={setFilters} />
+            <AuctionTable auctions={auctionsQuery.data ?? []} me={meQuery.data} viewer={viewer} roster={rosterQuery.data} slaveId={slaveId} onSelectSlave={setSlaveId} />
           </div>
-          {viewer && view === 'slaves' && (
+          {view === 'slaves' && (
             <SlavesPanel
               key={`${viewer.id}:${viewer.impersonated}`}
               viewer={viewer}
@@ -184,7 +229,7 @@ export default function App() {
               onShowAuctions={showAuctions}
             />
           )}
-          {viewer && view === 'dungeon' && (
+          {view === 'dungeon' && (
             <DungeonPanel
               key={`${viewer.id}:${viewer.impersonated}`}
               viewer={viewer}
@@ -195,7 +240,7 @@ export default function App() {
               onShowAuctions={showAuctions}
             />
           )}
-          {viewer && view === 'inbox' && <InboxPanel items={inboxQuery.data ?? []} roster={rosterQuery.data} onShowSlave={showSlave} />}
+          {view === 'inbox' && <InboxPanel items={inboxQuery.data ?? []} roster={rosterQuery.data} onShowSlave={showSlave} />}
         </div>
       </main>
       <Notices

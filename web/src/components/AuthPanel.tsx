@@ -1,15 +1,19 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { api } from '../api'
 import { errorMessage } from '../labels'
 import type { User } from '../types'
-
-type Mode = 'login' | 'register'
+import { navigate, type AuthMode } from '../view'
 
 const inputClass = 'field mt-1 w-full px-3 py-2.5 text-base'
 
-export function AuthPanel({ onLoggedIn }: { onLoggedIn: (player: User) => void }) {
-  const [mode, setMode] = useState<Mode>('login')
+interface Props {
+  mode: AuthMode
+  sessionEnded: boolean // the player was in the game until now, and did not log out here
+  onLoggedIn: (player: User) => void
+}
+
+export function AuthPanel({ mode, sessionEnded, onLoggedIn }: Props) {
   const [name, setName] = useState('')
   const [password, setPassword] = useState('')
 
@@ -19,14 +23,29 @@ export function AuthPanel({ onLoggedIn }: { onLoggedIn: (player: User) => void }
   })
 
   const isLogin = mode === 'login'
-  const switchMode = () => {
-    setMode(isLogin ? 'register' : 'login')
-    submit.reset()
-  }
+  const title = isLogin ? '登入' : '建立帳號'
+  const otherPage = isLogin ? '/register' : '/login'
+
+  useEffect(() => {
+    const before = document.title
+    document.title = `${title} - ${before}`
+    return () => {
+      document.title = before
+    }
+  }, [title])
+
+  // Also when the back button switches the page.
+  const { reset } = submit
+  useEffect(() => reset(), [mode, reset])
 
   return (
-    <section className="slab mx-auto max-w-sm p-6">
-      <h2 className="font-serif text-2xl">{isLogin ? '登入' : '建立帳號'}</h2>
+    <section className="slab p-6">
+      <h2 className="font-serif text-2xl">{title}</h2>
+      {sessionEnded && isLogin && (
+        <p role="status" className="mt-3 text-sm font-medium text-ember">
+          你已被登出，請重新登入。
+        </p>
+      )}
       <form
         className="mt-4 space-y-4 text-sm"
         onSubmit={(e) => {
@@ -65,9 +84,17 @@ export function AuthPanel({ onLoggedIn }: { onLoggedIn: (player: User) => void }
           {submit.isPending ? '處理中…' : isLogin ? '登入' : '建立帳號並登入'}
         </button>
       </form>
-      <button type="button" className="mt-4 text-sm cursor-pointer font-medium text-pompeii underline underline-offset-4" onClick={switchMode}>
+      <a
+        href={otherPage}
+        className="mt-4 inline-block text-sm font-medium text-pompeii underline underline-offset-4"
+        onClick={(e) => {
+          if (e.ctrlKey || e.metaKey || e.shiftKey) return // opens a new tab or window
+          e.preventDefault()
+          navigate(otherPage + window.location.hash, 'push')
+        }}
+      >
         {isLogin ? '還沒有帳號？建立一個' : '已經有帳號？登入'}
-      </button>
+      </a>
     </section>
   )
 }

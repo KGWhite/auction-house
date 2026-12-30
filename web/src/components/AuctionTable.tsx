@@ -12,7 +12,7 @@ import { StatLine } from './StatLine'
 interface TableProps {
   auctions: Auction[]
   me: Me | undefined
-  viewer: Viewer | null
+  viewer: Viewer
   /** What the player owns, to compare auctions with. */
   roster: Roster | undefined
   slaveId: number | null
@@ -57,7 +57,7 @@ export function AuctionTable({ auctions, me, viewer, roster, slaveId, onSelectSl
 interface RowProps {
   auction: Auction
   me: Me | undefined
-  viewer: Viewer | null
+  viewer: Viewer
   roster: Roster | undefined
   slave: Slave | undefined
   onCompare: () => void
@@ -135,7 +135,7 @@ function TopBidder({ auction: a }: { auction: Auction }) {
 // amount: the bid that a success message is about, while it was still the highest.
 type Feedback = { kind: 'ok' | 'error'; text: string; amount?: number } | null
 
-function BidCell({ auction: a, me, viewer }: { auction: Auction; me: Me | undefined; viewer: Viewer | null }) {
+function BidCell({ auction: a, me, viewer }: { auction: Auction; me: Me | undefined; viewer: Viewer }) {
   const queryClient = useQueryClient()
   const [value, setValue] = useState(String(a.min_next_bid))
   const [dirty, setDirty] = useState(false)
@@ -155,7 +155,7 @@ function BidCell({ auction: a, me, viewer }: { auction: Auction; me: Me | undefi
   }
 
   const bid = useMutation({
-    mutationFn: (amount: number) => api.placeBid(viewer!, a.id, amount),
+    mutationFn: (amount: number) => api.placeBid(viewer, a.id, amount),
     onSuccess: async (res) => {
       setDirty(false)
       show({ kind: 'ok', text: bidAcceptedMessage(res), amount: res.current_price > res.amount ? undefined : res.amount })
@@ -177,7 +177,7 @@ function BidCell({ auction: a, me, viewer }: { auction: Auction; me: Me | undefi
 
   // The row leaves the list when the auction has ended, and the inbox notice tells who won.
   const settle = useMutation({
-    mutationFn: () => api.settleNow(viewer!, a.id),
+    mutationFn: () => api.settleNow(viewer, a.id),
     onError: (err) => show({ kind: 'error', text: errorMessage(err) }),
     onSettled: () => Promise.all(['auctions', 'me', 'inbox'].map((key) => queryClient.invalidateQueries({ queryKey: [key] }))),
   })
@@ -193,7 +193,7 @@ function BidCell({ auction: a, me, viewer }: { auction: Auction; me: Me | undefi
 
   // After levelling up into the next bracket, auctions already joined stay open to the player.
   const wrongBracket = me !== undefined && me.level_bracket !== a.level_bracket && !a.i_have_bid
-  const disabledReason = viewer === null ? '請先登入' : wrongBracket ? `僅限 ${bracketLabel(a.level_bracket)} 的玩家` : null
+  const disabledReason = wrongBracket ? `僅限 ${bracketLabel(a.level_bracket)} 的玩家` : null
   // A success message must not outlive the lead it reports.
   const outdated = feedback?.amount !== undefined && a.current_price > feedback.amount
   const disabled = disabledReason !== null || a.is_mine || bid.isPending
