@@ -39,6 +39,7 @@ x-app-env: &app-env
   EXPEDITION_MAX: ${EXPEDITION_MAX:-6}
   EXPEDITION_GOLD_BASE: ${EXPEDITION_GOLD_BASE:-50}
   EXPEDITION_GOLD_PER_FLOOR: ${EXPEDITION_GOLD_PER_FLOOR:-15}
+  TEST_PLAYER_IDS: ${TEST_PLAYER_IDS:-}
   # nginx reaches the server from the compose network. The API port is published
   # on the loopback interface only, so no outside client can pose as a proxy.
   TRUSTED_PROXIES: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7

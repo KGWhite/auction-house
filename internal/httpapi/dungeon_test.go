@@ -23,7 +23,7 @@ func TestDungeon(t *testing.T) {
 		t.Fatalf("anonymous: %d", r.status)
 	}
 	d := h.do("GET", path, u, "").json()
-	if want := []string{"expedition", "floor", "floors", "next", "reset_seconds", "slaves", "starter_available", "team", "tries_left", "tries_per_day"}; !reflect.DeepEqual(keys(d), want) {
+	if want := []string{"expedition", "floor", "floors", "next", "reset_seconds", "slaves", "starter_available", "team", "tries_left", "tries_per_day", "unlimited"}; !reflect.DeepEqual(keys(d), want) {
 		t.Fatalf("keys %v", keys(d))
 	}
 	next := d["next"].(map[string]any)

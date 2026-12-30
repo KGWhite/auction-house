@@ -38,7 +38,12 @@ type harness struct {
 
 func newHarness(t *testing.T, mutate ...func(*config.Config)) *harness {
 	t.Helper()
-	pool := testutil.Pool(t)
+	return newHarnessOn(t, testutil.Pool(t), mutate...)
+}
+
+// newHarnessOn serves an existing database, for settings that depend on its rows.
+func newHarnessOn(t *testing.T, pool *pgxpool.Pool, mutate ...func(*config.Config)) *harness {
+	t.Helper()
 	cfg := config.Default()
 	cfg.AppEnv = "dev" // most tests act as players through the dev header
 	// All test requests come from one address.

@@ -127,6 +127,8 @@ export const api = {
     once(`bid:${viewer.id}:${auctionId}:${amount}`, (idempotencyKey) =>
       request<BidResponse>(`/api/auctions/${auctionId}/bids`, { method: 'POST', viewer, body: { amount }, idempotencyKey }),
     ),
+  /** Ends an auction at once; for test players only. */
+  settleNow: (viewer: Viewer, auctionId: number) => request<null>(`/api/auctions/${auctionId}/settle`, { method: 'POST', viewer }),
   dungeon: (viewer: Viewer) => request<Dungeon>('/api/me/dungeon', { viewer }),
   takeStarter: (viewer: Viewer) => request<Dungeon>('/api/me/dungeon/starter', { method: 'POST', viewer }),
   /** Sends the slaves, front to back, to the next floor. */

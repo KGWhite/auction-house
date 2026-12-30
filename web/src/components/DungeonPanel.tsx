@@ -65,8 +65,9 @@ export function DungeonPanel({ viewer, dungeon, secondsSinceUpdate, failed, onSh
   const beaten = dungeon.expedition.gold.length
   const mode = chosenMode ?? (next ? 'climb' : 'expedition')
   const floor = mode === 'climb' ? (next?.number ?? null) : beaten > 0 ? (chosenFloor ?? beaten) : null
-  const blocked =
-    mode === 'climb'
+  const blocked = dungeon.unlimited
+    ? null
+    : mode === 'climb'
       ? triesLeft === 0
         ? `今天的失敗機會用完了，${formatWait(reset)}後恢復。可以先去加強裝備，或去遠征賺金幣。`
         : null
@@ -118,11 +119,23 @@ export function DungeonPanel({ viewer, dungeon, secondsSinceUpdate, failed, onSh
               <span className="block font-bold">{m === 'climb' ? '挑戰新樓層' : '遠征賺金幣'}</span>
               {m === 'climb' ? (
                 <span className="block text-xs text-ink-soft" data-testid="tries">
-                  今日還可失敗 <strong className="text-ink tabular-nums">{triesLeft}</strong> / {dungeon.tries_per_day} 次
+                  {dungeon.unlimited ? (
+                    '測試模式：次數不限'
+                  ) : (
+                    <>
+                      今日還可失敗 <strong className="text-ink tabular-nums">{triesLeft}</strong> / {dungeon.tries_per_day} 次
+                    </>
+                  )}
                 </span>
               ) : (
                 <span className="block text-xs text-ink-soft" data-testid="expeditions">
-                  還可出發 <strong className="text-ink tabular-nums">{expedition.tries}</strong> / {dungeon.expedition.max} 次
+                  {dungeon.unlimited ? (
+                    '測試模式：次數不限'
+                  ) : (
+                    <>
+                      還可出發 <strong className="text-ink tabular-nums">{expedition.tries}</strong> / {dungeon.expedition.max} 次
+                    </>
+                  )}
                 </span>
               )}
             </button>
@@ -154,7 +167,8 @@ export function DungeonPanel({ viewer, dungeon, secondsSinceUpdate, failed, onSh
               </div>
             )}
             <p className="mt-4 text-sm text-ink-soft">
-              可以重複打已通關的樓層，樓層越高金幣越多。每 {formatWait(dungeon.expedition.interval_seconds)}恢復 1 次，最多存 {dungeon.expedition.max} 次
+              可以重複打已通關的樓層，樓層越高金幣越多
+              {!dungeon.unlimited && `。每 ${formatWait(dungeon.expedition.interval_seconds)}恢復 1 次，最多存 ${dungeon.expedition.max} 次`}
               {expedition.wait > 0 && `；${formatWait(expedition.wait)}後恢復下一次`}。
             </p>
           </div>
@@ -229,7 +243,7 @@ export function DungeonPanel({ viewer, dungeon, secondsSinceUpdate, failed, onSh
                 <button type="button" className="btn px-10 pt-3 pb-3.5 text-lg" disabled={team.length === 0 || fight.isPending || blocked !== null} onClick={send}>
                   {fight.isPending ? '戰鬥中…' : mode === 'climb' ? `挑戰第 ${floor} 層` : `遠征第 ${floor} 層`}
                 </button>
-                <p className="mt-2 text-xs text-ink-soft">{mode === 'climb' ? '輸了只會用掉一次機會' : '輸贏都會用掉一次遠征'}，奴隸和裝備不會損失</p>
+                <p className="mt-2 text-xs text-ink-soft">{!dungeon.unlimited && (mode === 'climb' ? '輸了只會用掉一次機會，' : '輸贏都會用掉一次遠征，')}奴隸和裝備不會損失</p>
               </div>
             )}
             <Bench team={team} slaves={dungeon.slaves} onToggle={(id) => setEdited(toggleMember(team, id))} />

@@ -7,7 +7,7 @@ import (
 	"auctionhouse/internal/wallet"
 )
 
-// Sentinel errors returned by PlaceBid. The HTTP layer maps them to status codes.
+// Sentinel errors returned by PlaceBid and SettleNow. The HTTP layer maps them to status codes.
 var (
 	ErrAuctionNotFound       = errors.New("auction not found")
 	ErrAuctionEnded          = errors.New("auction has ended")
@@ -17,6 +17,8 @@ var (
 	ErrLevelBracketMismatch  = errors.New("auction is outside your level bracket")
 	ErrUserNotFound          = errors.New("user not found")
 	ErrMissingIdempotencyKey = errors.New("idempotency key is required")
+	ErrNoBids                = errors.New("auction has no bids")
+	ErrContested             = errors.New("other players have bid on the auction")
 	ErrIdempotencyKeyReused  = errors.New("idempotency key was already used for a different bid")
 )
 

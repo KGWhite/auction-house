@@ -62,6 +62,22 @@ func (q *Queries) GetLatestBid(ctx context.Context, auctionID int64) (Bid, error
 	return i, err
 }
 
+const hasBidFromOthers = `-- name: HasBidFromOthers :one
+SELECT EXISTS (SELECT 1 FROM bids WHERE auction_id = $1 AND user_id <> ALL ($2::bigint[]))::boolean
+`
+
+type HasBidFromOthersParams struct {
+	AuctionID int64
+	UserIds   []int64
+}
+
+func (q *Queries) HasBidFromOthers(ctx context.Context, arg HasBidFromOthersParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasBidFromOthers, arg.AuctionID, arg.UserIds)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const hasBidOnAuction = `-- name: HasBidOnAuction :one
 SELECT EXISTS (SELECT 1 FROM bids WHERE auction_id = $1 AND user_id = $2)::boolean
 `

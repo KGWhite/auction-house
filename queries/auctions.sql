@@ -157,3 +157,7 @@ FROM auctions a
 LEFT JOIN users tb ON tb.id = a.top_bidder_id
 WHERE a.id = ANY (sqlc.arg(ids)::bigint[])
    OR (sqlc.arg(with_active)::boolean AND a.status = 'active');
+
+-- For test players only (Service.SettleNow); the caller holds the row lock.
+-- name: EndAuctionNow :one
+UPDATE auctions SET end_at = clock_timestamp() WHERE id = $1 AND status = 'active' RETURNING item_id;

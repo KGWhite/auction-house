@@ -46,6 +46,7 @@ type Rules struct {
 	GoldPerFloor int64
 	LossesPerDay int
 	TimeZone     string // days change at midnight here
+	Unlimited    bool   // for test players: neither losses nor expeditions use up tries
 
 	Expedition ExpeditionRules
 }
@@ -121,6 +122,10 @@ func Load(ctx context.Context, q *db.Queries, r Rules, userID int64) (State, err
 		StarterTaken: row.StarterTaken, Team: row.Team,
 	}
 	st.Expeditions, st.NextExpedition = r.Expedition.tries(time.Duration(row.ExpeditionFullMs) * time.Millisecond)
+	if r.Unlimited {
+		st.TriesLeft = r.LossesPerDay
+		st.Expeditions, st.NextExpedition = r.Expedition.Max, 0
+	}
 	for _, s := range roster.Slaves {
 		st.Slaves = append(st.Slaves, Slave{Slave: s, Kind: KindOf(s.Base)})
 	}
@@ -262,8 +267,12 @@ func save(ctx context.Context, q *db.Queries, r Rules, userID int64, res Result,
 		return fmt.Errorf("enter dungeon: %w", err)
 	}
 	if res.Expedition {
+		cost := r.Expedition.Interval
+		if r.Unlimited {
+			cost = 0
+		}
 		count, err := q.SaveExpedition(ctx, db.SaveExpeditionParams{
-			UserID: userID, IntervalMs: r.Expedition.Interval.Milliseconds(), Won: res.Won, Team: res.teamIDs(), LastKey: &key, LastResult: report,
+			UserID: userID, IntervalMs: cost.Milliseconds(), Won: res.Won, Team: res.teamIDs(), LastKey: &key, LastResult: report,
 		})
 		if err != nil {
 			return fmt.Errorf("save expedition: %w", err)

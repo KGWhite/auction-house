@@ -52,6 +52,8 @@ export interface Me extends User {
   gold_available: number
   gold_frozen: number
   inbox_count: number
+  /** A test player: may end auctions early and has no limit on dungeon losses and expeditions. */
+  tester: boolean
   /** Experience since the last level-up; needed is null at the last level. */
   xp: { current: number; needed: number | null }
   /** The periodic gold supply; wait_seconds is 0 when it can be claimed. */
@@ -116,6 +118,8 @@ export interface Dungeon {
   next: { number: number; region: string; boss: boolean; gold: number; monsters: Monster[] } | null
   tries_left: number
   tries_per_day: number
+  /** A test player: neither losses nor expeditions use up tries. */
+  unlimited: boolean
   reset_seconds: number
   starter_available: boolean
   /** The slaves of the last fight, front to back. */

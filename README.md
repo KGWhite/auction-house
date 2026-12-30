@@ -101,6 +101,7 @@ SUPPLY_INTERVAL=1m
 | `DUNGEON_LOSSES_PER_DAY` / `DUNGEON_TIME_ZONE` | `3` / `Asia/Taipei` | 每天可以輸幾次，以及在哪個時區的午夜重新計算 |
 | `EXPEDITION_INTERVAL` / `EXPEDITION_MAX` | `2h` / `6` | 遠征（重打已通關樓層）每隔多久恢復一次，最多存幾次 |
 | `EXPEDITION_GOLD_BASE` / `EXPEDITION_GOLD_PER_FLOOR` | `50` / `15` | 遠征打贏的金幣 = 基本值 + 每層加給 × 樓層，首領不加倍 |
+| `TEST_PLAYER_IDS` | 無 | 測試模式：這些玩家 id 的地下城失敗與遠征次數不限，並可立刻結束只有他們出過價的拍賣（主機上用 `auction test-mode` 設定） |
 | `SESSION_TTL` | `720h` | 登入有效時間 |
 | `RATE_LIMIT_API` | `50` | 每個 IP 每秒的請求數，可短暫累積到 200 個（以下四項設為 0 即停用） |
 | `RATE_LIMIT_AUTH` | `30` | 每個 IP 每 5 分鐘的登入、註冊、改密碼嘗試次數 |

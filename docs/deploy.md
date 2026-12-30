@@ -167,6 +167,27 @@ sudo auction restore ~/auction.dump
 - `update` 不會更新 PostgreSQL。要套用它的小版本（同樣是 19），先備份，再執行：
   `cd /opt/auction-house && sudo docker compose pull postgres && sudo make up`
 
+### 測試模式
+
+讓你自己的帳號在正式網站上快一點試玩。預設關閉，其他玩家看不到，也用不了：
+
+```bash
+sudo auction test-mode on 玩家名稱
+```
+
+重新整理網頁後，名稱旁邊會出現「測試模式」：
+
+- 地下城輸了不會用掉當天的次數，遠征也不限次數。
+- 出價後會多一個「立刻結標（測試）」按鈕，照正常流程結標，由最高出價者付款並得到物品。只要有測試帳號以外的人出過價就會被拒絕，以免搶走其他玩家的機會。
+
+花掉的金幣、得到的物品、經驗與通關獎金都是真的，關閉後仍會保留。不想影響平常玩的帳號時，請另外註冊一個來測試。
+
+不加參數會列出目前開啟的帳號。測試完用 `off` 全部關閉：
+
+```bash
+sudo auction test-mode off
+```
+
 ## 7. 常見問題
 
 **「還沒有 HTTPS 憑證」**：遊戲已經啟動，只是 Let's Encrypt 還連不到主機。確認網域指向正確的 IP，且防火牆開放 80 與 443。修正後會自動重試，用 `sudo auction status` 查看，看原因則用：
