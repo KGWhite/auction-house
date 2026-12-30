@@ -41,7 +41,8 @@ SELECT COALESCE(p.floor, 0)::int AS floor,
        COALESCE(p.team, '{}')::bigint[] AS team,
        (p.starter_item_id IS NOT NULL)::bool AS starter_taken,
        (CASE WHEN p.loss_day = d.today THEN p.losses ELSE 0 END)::int AS losses_today,
-       CEIL(EXTRACT(EPOCH FROM (d.today + 1)::timestamp AT TIME ZONE $1::text - d.now))::bigint AS reset_seconds
+       CEIL(EXTRACT(EPOCH FROM (d.today + 1)::timestamp AT TIME ZONE $1::text - d.now))::bigint AS reset_seconds,
+       CEIL(1000 * EXTRACT(EPOCH FROM GREATEST(p.expedition_full_at, d.now) - d.now))::bigint AS expedition_full_ms
 FROM (
     SELECT c.now, (c.now AT TIME ZONE $1::text)::date AS today
     FROM (SELECT clock_timestamp() AS now) c
@@ -55,11 +56,12 @@ type GetDungeonParams struct {
 }
 
 type GetDungeonRow struct {
-	Floor        int32
-	Team         []int64
-	StarterTaken bool
-	LossesToday  int32
-	ResetSeconds int64
+	Floor            int32
+	Team             []int64
+	StarterTaken     bool
+	LossesToday      int32
+	ResetSeconds     int64
+	ExpeditionFullMs int64
 }
 
 // The state of a player who may not have visited yet. losses_today and the time
@@ -75,6 +77,7 @@ func (q *Queries) GetDungeon(ctx context.Context, arg GetDungeonParams) (GetDung
 		&i.StarterTaken,
 		&i.LossesToday,
 		&i.ResetSeconds,
+		&i.ExpeditionFullMs,
 	)
 	return i, err
 }
@@ -145,6 +148,39 @@ func (q *Queries) SaveDungeonWin(ctx context.Context, arg SaveDungeonWinParams) 
 		arg.LastResult,
 	)
 	return err
+}
+
+const saveExpedition = `-- name: SaveExpedition :one
+UPDATE dungeon_progress
+SET expedition_full_at = GREATEST(expedition_full_at, clock_timestamp()) + $1::bigint * interval '1 millisecond',
+    expedition_count = expedition_count + CASE WHEN $2::bool THEN 1 ELSE 0 END,
+    team = $3, last_key = $4, last_result = $5
+WHERE user_id = $6
+RETURNING expedition_count
+`
+
+type SaveExpeditionParams struct {
+	IntervalMs int64
+	Won        bool
+	Team       []int64
+	LastKey    *string
+	LastResult []byte
+	UserID     int64
+}
+
+// Uses one try and, for a win, takes the next number for its ledger entry.
+func (q *Queries) SaveExpedition(ctx context.Context, arg SaveExpeditionParams) (int64, error) {
+	row := q.db.QueryRow(ctx, saveExpedition,
+		arg.IntervalMs,
+		arg.Won,
+		arg.Team,
+		arg.LastKey,
+		arg.LastResult,
+		arg.UserID,
+	)
+	var expedition_count int64
+	err := row.Scan(&expedition_count)
+	return expedition_count, err
 }
 
 const setDungeonStarter = `-- name: SetDungeonStarter :exec

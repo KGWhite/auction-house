@@ -370,6 +370,35 @@ func TestDetectsItemWornInTheWrongPlace(t *testing.T) {
 	requireOnly(t, codes(t, pool), invariants.CodeWornItem)
 }
 
+func TestDetectsExpeditionMismatch(t *testing.T) {
+	pool := testutil.Pool(t)
+	player := func(count int, refs ...int) {
+		t.Helper()
+		uid := testutil.NewUser(t, pool, 1, 0)
+		run := func(sql string, args ...any) {
+			t.Helper()
+			if _, err := pool.Exec(context.Background(), sql, args...); err != nil {
+				t.Fatal(err)
+			}
+		}
+		run(`INSERT INTO dungeon_progress (user_id, expedition_count) VALUES ($1, $2)`, uid, count)
+		for _, ref := range refs {
+			run(`INSERT INTO gold_ledger (user_id, entry_type, delta_available, delta_frozen, ref_type, ref_id) VALUES ($1, 'grant', 65, 0, 'expedition', $2)`, uid, ref)
+			run(`UPDATE users SET gold_available = gold_available + 65 WHERE id = $1`, uid)
+		}
+	}
+	player(2, 1, 2)
+	requireOnly(t, codes(t, pool))
+	player(0, 1) // paid without a win
+	player(1)    // not paid
+	player(1, 2) // misnumbered
+	got := codes(t, pool)
+	requireOnly(t, got, invariants.CodeExpedition)
+	if got[invariants.CodeExpedition] != 3 {
+		t.Fatalf("got %v, want 3 expedition violations", got)
+	}
+}
+
 func TestDetectsDungeonMismatch(t *testing.T) {
 	pool := testutil.Pool(t)
 	exec := func(sql string, args ...any) {

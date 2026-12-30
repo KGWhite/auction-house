@@ -55,7 +55,7 @@ export interface Me extends User {
   /** Experience since the last level-up; needed is null at the last level. */
   xp: { current: number; needed: number | null }
   /** The periodic gold supply; wait_seconds is 0 when it can be claimed. */
-  supply: { amount: number; wait_seconds: number }
+  supply: { amount: number; wait_seconds: number; interval_seconds: number }
 }
 
 export interface InboxItem {
@@ -121,6 +121,19 @@ export interface Dungeon {
   /** The slaves of the last fight, front to back. */
   team: number[]
   slaves: DungeonSlave[]
+  expedition: Expedition
+}
+
+/** Fighting on beaten floors again. */
+export interface Expedition {
+  /** How many can be started now. */
+  tries: number
+  max: number
+  /** Until one more try; 0 when none is missing. */
+  next_seconds: number
+  interval_seconds: number
+  /** For a win on each beaten floor, from floor 1. */
+  gold: number[]
 }
 
 /** One attack. Fighters are numbered through both sides: the team first, then the monsters. */
@@ -146,6 +159,7 @@ export interface Combatant {
 
 export interface FightResult {
   floor: number
+  expedition?: boolean
   won: boolean
   gold: number
   team: Combatant[]

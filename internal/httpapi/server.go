@@ -65,6 +65,7 @@ func New(cfg config.Config, pool *pgxpool.Pool, svc *auction.Service, pub *notif
 	mux.HandleFunc("DELETE /api/me/slaves/{id}/equipment", s.takeOffAll)
 	mux.HandleFunc("GET /api/me/dungeon", s.getDungeon)
 	mux.HandleFunc("POST /api/me/dungeon/fights", s.fightFloor)
+	mux.HandleFunc("POST /api/me/dungeon/expeditions", s.startExpedition)
 	mux.HandleFunc("POST /api/me/dungeon/starter", s.takeStarter)
 	mux.HandleFunc("GET /api/me/inbox", s.getInbox)
 	mux.HandleFunc("GET /api/me/ledger", s.getLedger)

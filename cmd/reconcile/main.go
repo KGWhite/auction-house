@@ -45,6 +45,7 @@ func main() {
 		fmt.Println("  h. every player's experience equals the gold they spent on won auctions")
 		fmt.Println("  i. only slaves wear equipment, each item in the slot of its type")
 		fmt.Println("  j. every dungeon floor beaten was rewarded exactly once")
+		fmt.Println("  k. every won expedition was rewarded exactly once")
 		return
 	}
 	fmt.Printf("reconcile: FAILED - %d violation(s)\n", len(violations))

@@ -59,6 +59,14 @@ type Config struct {
 	DungeonLossesPerDay int
 	DungeonTimeZone     string
 
+	// Winning on floor n again, an expedition, pays ExpeditionGoldBase +
+	// ExpeditionGoldPerFloor*n gold. Won or lost it uses one of at most
+	// ExpeditionMax tries, and one comes back every ExpeditionInterval.
+	ExpeditionInterval     time.Duration
+	ExpeditionMax          int
+	ExpeditionGoldBase     int64
+	ExpeditionGoldPerFloor int64
+
 	// TrustedProxies are the networks of our own reverse proxies. Only requests
 	// that come from them may name the client's address in X-Real-IP.
 	TrustedProxies []netip.Prefix
@@ -74,40 +82,44 @@ type Config struct {
 // APP_ENV never enables the development-only features.
 func Default() Config {
 	return Config{
-		AppEnv:              "prod",
-		HTTPAddr:            ":8080",
-		DatabaseURL:         "postgres://auction:auction@localhost:5432/auction?sslmode=disable",
-		BidIncrementPercent: 5,
-		BidIncrementMin:     10,
-		BandVeryShort:       2 * time.Minute,
-		BandShort:           5 * time.Minute,
-		BandMedium:          10 * time.Minute,
-		BandLong:            20 * time.Minute,
-		AuctionMinDuration:  3 * time.Minute,
-		AuctionMaxDuration:  25 * time.Minute,
-		SettleInterval:      2 * time.Second,
-		SettleBatchSize:     50,
-		RefreshInterval:     5 * time.Minute,
-		ItemsPerBracket:     8,
-		SlavesPerBracket:    2,
-		BracketMin:          0,
-		BracketMax:          5,
-		SessionTTL:          30 * 24 * time.Hour,
-		StartingLevel:       1,
-		StartingGold:        10_000,
-		SupplyInterval:      4 * time.Hour,
-		SupplyGoldBase:      500,
-		SupplyGoldPerLevel:  100,
-		LevelXPBase:         500,
-		LevelXPPerLevel:     250,
-		DungeonGoldBase:     100,
-		DungeonGoldPerFloor: 20,
-		DungeonLossesPerDay: 3,
-		DungeonTimeZone:     "Asia/Taipei",
-		RateLimitAPI:        50,
-		RateLimitAuth:       30,
-		RateLimitRegister:   5,
-		LivePerIP:           100,
+		AppEnv:                 "prod",
+		HTTPAddr:               ":8080",
+		DatabaseURL:            "postgres://auction:auction@localhost:5432/auction?sslmode=disable",
+		BidIncrementPercent:    5,
+		BidIncrementMin:        10,
+		BandVeryShort:          2 * time.Minute,
+		BandShort:              5 * time.Minute,
+		BandMedium:             10 * time.Minute,
+		BandLong:               20 * time.Minute,
+		AuctionMinDuration:     3 * time.Minute,
+		AuctionMaxDuration:     25 * time.Minute,
+		SettleInterval:         2 * time.Second,
+		SettleBatchSize:        50,
+		RefreshInterval:        5 * time.Minute,
+		ItemsPerBracket:        8,
+		SlavesPerBracket:       2,
+		BracketMin:             0,
+		BracketMax:             5,
+		SessionTTL:             30 * 24 * time.Hour,
+		StartingLevel:          1,
+		StartingGold:           10_000,
+		SupplyInterval:         4 * time.Hour,
+		SupplyGoldBase:         500,
+		SupplyGoldPerLevel:     100,
+		LevelXPBase:            500,
+		LevelXPPerLevel:        250,
+		DungeonGoldBase:        100,
+		DungeonGoldPerFloor:    20,
+		DungeonLossesPerDay:    3,
+		DungeonTimeZone:        "Asia/Taipei",
+		ExpeditionInterval:     2 * time.Hour,
+		ExpeditionMax:          6,
+		ExpeditionGoldBase:     50,
+		ExpeditionGoldPerFloor: 15,
+		RateLimitAPI:           50,
+		RateLimitAuth:          30,
+		RateLimitRegister:      5,
+		LivePerIP:              100,
 	}
 }
 
@@ -185,6 +197,10 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 	i64("DUNGEON_GOLD_PER_FLOOR", &c.DungeonGoldPerFloor)
 	integer("DUNGEON_LOSSES_PER_DAY", &c.DungeonLossesPerDay)
 	str("DUNGEON_TIME_ZONE", &c.DungeonTimeZone)
+	dur("EXPEDITION_INTERVAL", &c.ExpeditionInterval)
+	integer("EXPEDITION_MAX", &c.ExpeditionMax)
+	i64("EXPEDITION_GOLD_BASE", &c.ExpeditionGoldBase)
+	i64("EXPEDITION_GOLD_PER_FLOOR", &c.ExpeditionGoldPerFloor)
 	for _, v := range strings.FieldsFunc(getenv("TRUSTED_PROXIES"), func(r rune) bool { return r == ',' || r == ' ' }) {
 		p, err := netip.ParsePrefix(v)
 		if err != nil {
@@ -228,6 +244,8 @@ func (c Config) Validate() error {
 		return fmt.Errorf("invalid configuration: need LEVEL_XP_BASE>=1 and LEVEL_XP_PER_LEVEL>=0")
 	case c.DungeonGoldBase < 1 || c.DungeonGoldPerFloor < 0 || c.DungeonLossesPerDay < 1:
 		return fmt.Errorf("invalid configuration: need DUNGEON_GOLD_BASE>=1, DUNGEON_GOLD_PER_FLOOR>=0 and DUNGEON_LOSSES_PER_DAY>=1")
+	case c.ExpeditionInterval < time.Second || c.ExpeditionMax < 1 || c.ExpeditionGoldBase < 1 || c.ExpeditionGoldPerFloor < 0:
+		return fmt.Errorf("invalid configuration: need EXPEDITION_INTERVAL>=1s, EXPEDITION_MAX>=1, EXPEDITION_GOLD_BASE>=1 and EXPEDITION_GOLD_PER_FLOOR>=0")
 	case c.RateLimitAPI < 0 || c.RateLimitAuth < 0 || c.RateLimitRegister < 0 || c.LivePerIP < 0:
 		return fmt.Errorf("invalid configuration: RATE_LIMIT_* and LIVE_PER_IP must not be negative")
 	}
