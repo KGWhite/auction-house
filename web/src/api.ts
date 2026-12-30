@@ -132,4 +132,9 @@ export const api = {
     once(`fight:${viewer.id}:${floor}:${team.join()}`, (idempotencyKey) =>
       request<FightResult>('/api/me/dungeon/fights', { method: 'POST', viewer, body: { floor, team }, idempotencyKey }),
     ),
+  /** Sends the slaves to a floor that is already beaten. */
+  startExpedition: (viewer: Viewer, floor: number, team: number[]) =>
+    once(`expedition:${viewer.id}:${floor}:${team.join()}`, (idempotencyKey) =>
+      request<FightResult>('/api/me/dungeon/expeditions', { method: 'POST', viewer, body: { floor, team }, idempotencyKey }),
+    ),
 }

@@ -23,11 +23,12 @@ const (
 
 // Ledger reference types.
 const (
-	RefSeed    = "seed"
-	RefBid     = "bid"
-	RefAuction = "auction"
-	RefSupply  = "supply"
-	RefDungeon = "dungeon"
+	RefSeed       = "seed"
+	RefBid        = "bid"
+	RefAuction    = "auction"
+	RefSupply     = "supply"
+	RefDungeon    = "dungeon"
+	RefExpedition = "expedition"
 )
 
 var (
@@ -59,6 +60,11 @@ func GrantSupply(ctx context.Context, q *db.Queries, userID, amount, claim int64
 // GrantDungeon credits the reward for beating a dungeon floor for the first time.
 func GrantDungeon(ctx context.Context, q *db.Queries, userID, amount, floor int64) error {
 	return grant(ctx, q, userID, amount, RefDungeon, floor)
+}
+
+// GrantExpedition credits the reward for the player's count-th won expedition.
+func GrantExpedition(ctx context.Context, q *db.Queries, userID, amount, count int64) error {
+	return grant(ctx, q, userID, amount, RefExpedition, count)
 }
 
 func grant(ctx context.Context, q *db.Queries, userID, amount int64, refType string, refID int64) error {

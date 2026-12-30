@@ -38,14 +38,16 @@ type Bid struct {
 }
 
 type DungeonProgress struct {
-	UserID        int64
-	Floor         int32
-	Losses        int32
-	LossDay       pgtype.Date
-	Team          []int64
-	StarterItemID *int64
-	LastKey       *string
-	LastResult    []byte
+	UserID           int64
+	Floor            int32
+	Losses           int32
+	LossDay          pgtype.Date
+	Team             []int64
+	StarterItemID    *int64
+	LastKey          *string
+	LastResult       []byte
+	ExpeditionFullAt time.Time
+	ExpeditionCount  int64
 }
 
 type GoldLedger struct {

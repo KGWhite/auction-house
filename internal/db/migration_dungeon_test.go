@@ -37,6 +37,7 @@ func TestDungeonMigrationRestoresProgress(t *testing.T) {
 	if got != "1:2:0 2:0:1" {
 		t.Errorf("restored %q", got)
 	}
+	must(provider.Up(ctx)) // the checks need the latest schema
 	if vs, err := invariants.CheckInvariants(ctx, pool); err != nil || len(vs) > 0 {
 		t.Errorf("%v %v", vs, err)
 	}

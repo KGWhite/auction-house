@@ -35,6 +35,10 @@ x-app-env: &app-env
   DUNGEON_GOLD_PER_FLOOR: ${DUNGEON_GOLD_PER_FLOOR:-20}
   DUNGEON_LOSSES_PER_DAY: ${DUNGEON_LOSSES_PER_DAY:-3}
   DUNGEON_TIME_ZONE: ${DUNGEON_TIME_ZONE:-Asia/Taipei}
+  EXPEDITION_INTERVAL: ${EXPEDITION_INTERVAL:-2h}
+  EXPEDITION_MAX: ${EXPEDITION_MAX:-6}
+  EXPEDITION_GOLD_BASE: ${EXPEDITION_GOLD_BASE:-50}
+  EXPEDITION_GOLD_PER_FLOOR: ${EXPEDITION_GOLD_PER_FLOOR:-15}
   # nginx reaches the server from the compose network. The API port is published
   # on the loopback interface only, so no outside client can pose as a proxy.
   TRUSTED_PROXIES: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7

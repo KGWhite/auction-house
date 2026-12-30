@@ -23,7 +23,7 @@ func TestDungeon(t *testing.T) {
 		t.Fatalf("anonymous: %d", r.status)
 	}
 	d := h.do("GET", path, u, "").json()
-	if want := []string{"floor", "floors", "next", "reset_seconds", "slaves", "starter_available", "team", "tries_left", "tries_per_day"}; !reflect.DeepEqual(keys(d), want) {
+	if want := []string{"expedition", "floor", "floors", "next", "reset_seconds", "slaves", "starter_available", "team", "tries_left", "tries_per_day"}; !reflect.DeepEqual(keys(d), want) {
 		t.Fatalf("keys %v", keys(d))
 	}
 	next := d["next"].(map[string]any)
@@ -84,6 +84,27 @@ func TestDungeon(t *testing.T) {
 	d = h.do("GET", path, u, "").json()
 	if res["won"] == true && (d["floor"] != 1.0 || d["tries_left"] != 3.0) || res["won"] == false && (d["floor"] != 0.0 || d["tries_left"] != 2.0) {
 		t.Errorf("won=%v, then %v", res["won"], d)
+	}
+
+	// An expedition needs a beaten floor.
+	exps := path + "/expeditions"
+	if res["won"] == false {
+		if r := h.do("POST", exps, u, body(1, id), "Idempotency-Key", "e0"); r.status != 409 || r.errorField("code") != "floor_not_beaten" {
+			t.Fatalf("expedition to an unbeaten floor: %d %s", r.status, r.raw)
+		}
+		return
+	}
+	if e := d["expedition"].(map[string]any); e["tries"] != 6.0 || e["max"] != 6.0 || e["next_seconds"] != 0.0 || e["interval_seconds"] != 7200.0 || !reflect.DeepEqual(e["gold"], []any{65.0}) {
+		t.Fatalf("expedition %v", e)
+	}
+	for i := range 6 {
+		r := h.do("POST", exps, u, body(1, id), "Idempotency-Key", fmt.Sprint("e", i))
+		if r.status != 200 || r.json()["expedition"] != true {
+			t.Fatalf("expedition %d: %d %s", i, r.status, r.raw)
+		}
+	}
+	if r := h.do("POST", exps, u, body(1, id), "Idempotency-Key", "e6"); r.status != 409 || r.errorField("code") != "no_expeditions_left" {
+		t.Fatalf("seventh expedition: %d %s", r.status, r.raw)
 	}
 	testutil.RequireInvariants(t, h.pool)
 }

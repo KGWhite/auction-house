@@ -204,3 +204,20 @@ LEFT JOIN (
 WHERE COALESCE(p.floor, 0) <> COALESCE(l.cnt, 0)
    OR (l.cnt > 0 AND (l.first_ref <> 1 OR l.last_ref <> p.floor))
 ORDER BY u.id;
+
+-- Invariant (k): the expedition ledger entries of a player are numbered 1..expedition_count.
+-- name: InvExpeditionMismatches :many
+SELECT u.id AS user_id,
+       COALESCE(p.expedition_count, 0)::bigint AS expedition_count,
+       COALESCE(l.cnt, 0)::bigint              AS ledger_count
+FROM users u
+LEFT JOIN dungeon_progress p ON p.user_id = u.id
+LEFT JOIN (
+    SELECT user_id, count(*) AS cnt, MIN(ref_id) AS first_ref, MAX(ref_id) AS last_ref
+    FROM gold_ledger
+    WHERE entry_type = 'grant' AND ref_type = 'expedition'
+    GROUP BY user_id
+) l ON l.user_id = u.id
+WHERE COALESCE(p.expedition_count, 0) <> COALESCE(l.cnt, 0)
+   OR (l.cnt > 0 AND (l.first_ref <> 1 OR l.last_ref <> p.expedition_count))
+ORDER BY u.id;

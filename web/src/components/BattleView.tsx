@@ -11,7 +11,8 @@ interface Props {
   result: FightResult
   /** Why the next fight cannot start, or null. */
   blocked: string | null
-  nextFloor: number | null
+  /** The label of the button for the next fight; null when there is none. */
+  again: string | null
   pending: boolean
   error: string | null
   onFight: () => void
@@ -19,7 +20,7 @@ interface Props {
 }
 
 /** Plays back a fight that the server has already decided. */
-export function BattleView({ result, blocked, nextFloor, pending, error, onFight, onClose }: Props) {
+export function BattleView({ result, blocked, again, pending, error, onFight, onClose }: Props) {
   const total = result.strikes.length
   const [shown, setShown] = useState(() => (window.matchMedia('(prefers-reduced-motion: reduce)').matches ? total : 0))
   const done = shown >= total
@@ -49,7 +50,7 @@ export function BattleView({ result, blocked, nextFloor, pending, error, onFight
   return (
     <section ref={top} className="slab scroll-mt-16" data-testid="battle">
       <div className="flex items-baseline justify-between gap-x-4 bg-wine px-4 py-2.5">
-        <h2 className="font-serif text-lg text-[#ffe6ae]">第 {result.floor} 層</h2>
+        <h2 className="font-serif text-lg text-[#ffe6ae]">{result.expedition && '遠征 '}第 {result.floor} 層</h2>
         <p className="text-sm text-[#e6c99a] tabular-nums">第 {last?.round ?? 1} 回合</p>
       </div>
       <div className="grid grid-cols-2 gap-3 p-3 sm:gap-8 sm:p-5">
@@ -83,7 +84,7 @@ export function BattleView({ result, blocked, nextFloor, pending, error, onFight
               ) : hp.slice(0, result.team.length).some((n) => n > 0) ? (
                 '時間到了還沒打倒對手。奴隸和裝備都沒有損失。'
               ) : (
-                '奴隸和裝備都沒有損失。換個順序或加強裝備再來。'
+                `奴隸和裝備都沒有損失。${result.expedition ? '換個順序、加強裝備，或改打低一點的樓層。' : '換個順序或加強裝備再來。'}`
               )}
             </p>
           </div>
@@ -94,9 +95,9 @@ export function BattleView({ result, blocked, nextFloor, pending, error, onFight
           )}
           {blocked && <p className="mt-3 text-sm text-ink-soft">{blocked}</p>}
           <div className="mt-4 flex flex-wrap justify-center gap-3">
-            {nextFloor !== null && !blocked && (
+            {again !== null && !blocked && (
               <button type="button" className="btn px-6 pt-2 pb-2.5" disabled={pending} onClick={onFight}>
-                {result.won ? `挑戰第 ${nextFloor} 層` : '再試一次'}
+                {again}
               </button>
             )}
             <button type="button" className="btn-plain px-6 py-2" onClick={onClose}>

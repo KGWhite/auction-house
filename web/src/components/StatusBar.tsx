@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { Me, User, Viewer } from '../types'
 import coin from '../assets/coin.svg'
 import { formatGold } from '../format'
+import { GoldGuide } from './GoldGuide'
 import { LevelProgress } from './LevelProgress'
 import { PasswordDialog } from './PasswordDialog'
 import { SupplyButton } from './SupplyButton'
@@ -78,6 +79,7 @@ export function StatusBar({ entrance, player, viewer, me, devMode, users, impers
             {viewer && me && <LevelProgress level={me.level} xp={me.xp} />}
 
             {viewer && me && <SupplyButton key={`${viewer.id}:${viewer.impersonated}`} viewer={viewer} supply={me.supply} />}
+            {viewer && me && <GoldGuide supply={me.supply} />}
 
             {!entrance && (
               <dl className="flex w-full flex-wrap items-center justify-between gap-x-6 text-sm sm:ml-auto sm:w-auto">
