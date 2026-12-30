@@ -103,6 +103,57 @@ func TestWear(t *testing.T) {
 	testutil.RequireInvariants(t, pool)
 }
 
+func TestTakeOffAll(t *testing.T) {
+	pool := testutil.Pool(t)
+	ctx := context.Background()
+	u, other := testutil.NewUser(t, pool, 15, 0), testutil.NewUser(t, pool, 15, 0)
+	s1, s2 := testutil.NewOwnedItem(t, pool, u, gear.TypeSlave, 0), testutil.NewOwnedItem(t, pool, u, gear.TypeSlave, 0)
+	theirSlave, theirRing := testutil.NewOwnedItem(t, pool, other, gear.TypeSlave, 0), testutil.NewOwnedItem(t, pool, other, "ring", 0)
+	if _, err := gear.Wear(ctx, pool, other, theirRing, &theirSlave); err != nil {
+		t.Fatal(err)
+	}
+	for _, slot := range gear.Slots {
+		if _, err := gear.Wear(ctx, pool, u, testutil.NewOwnedItem(t, pool, u, slot, 0), &s1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	boots := testutil.NewOwnedItem(t, pool, u, "boots", 0)
+	if _, err := gear.Wear(ctx, pool, u, boots, &s2); err != nil {
+		t.Fatal(err)
+	}
+
+	for name, c := range map[string]struct {
+		user, slave int64
+		want        error
+	}{
+		"someone else's slave": {u, theirSlave, gear.ErrSlaveNotFound},
+		"equipment":            {u, boots, gear.ErrSlaveNotFound},
+		"missing slave":        {u, 1 << 40, gear.ErrSlaveNotFound},
+		"missing player":       {1 << 40, s1, gear.ErrUserNotFound},
+	} {
+		if _, err := gear.TakeOffAll(ctx, pool, c.user, c.slave); !errors.Is(err, c.want) {
+			t.Errorf("%s: err=%v, want %v", name, err, c.want)
+		}
+	}
+	if n := count(t, pool, `SELECT count(*) FROM slave_equipment`); n != len(gear.Slots)+2 {
+		t.Fatalf("%d items worn after rejected requests", n)
+	}
+
+	for range 2 { // repeating it changes nothing
+		r, err := gear.TakeOffAll(ctx, pool, u, s1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := worn(t, r); len(got) != 1 || got[boots] != s2 || len(r.Equipment) != len(gear.Slots)+1 {
+			t.Fatalf("worn %v of %d items, want only the boots of the other slave", got, len(r.Equipment))
+		}
+	}
+	if n := count(t, pool, `SELECT count(*) FROM slave_equipment WHERE owner_id = $1`, other); n != 1 {
+		t.Error("another player's slave was changed")
+	}
+	testutil.RequireInvariants(t, pool)
+}
+
 func TestWearOnlyOwnThings(t *testing.T) {
 	pool := testutil.Pool(t)
 	ctx := context.Background()

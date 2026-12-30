@@ -92,7 +92,7 @@ export default function App() {
   const rosterQuery = useQuery({
     queryKey: ['roster', viewer],
     queryFn: () => api.roster(viewer!),
-    enabled: viewer !== null && (view === 'slaves' || view === 'inbox'),
+    enabled: viewer !== null && view !== 'dungeon',
     refetchInterval,
   })
   const dungeonQuery = useQuery({
@@ -159,7 +159,7 @@ export default function App() {
         {/* Kept while another view is open, so that a half typed bid survives. */}
         <div className={view === 'auctions' ? 'space-y-5' : 'hidden'}>
           <FilterBar filters={filters} ownBracket={viewer ? meQuery.data?.level_bracket : undefined} live={live} secondsSinceUpdate={updatedAgo} onChange={setFilters} />
-          <AuctionTable auctions={auctionsQuery.data ?? []} me={meQuery.data} viewer={viewer} />
+          <AuctionTable auctions={auctionsQuery.data ?? []} me={meQuery.data} viewer={viewer} roster={viewer ? rosterQuery.data : undefined} slaveId={slaveId} onSelectSlave={setSlaveId} />
         </div>
         {viewer && view === 'slaves' && (
           <SlavesPanel
