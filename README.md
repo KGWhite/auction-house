@@ -221,7 +221,7 @@ queries/ migrations/ SQL 查詢與 goose 遷移
 tests/            併發測試（出價、結算、結標瞬間）
 web/              React 前端
 k6/               壓測腳本
-docs/             deploy.md（部署步驟）、decisions.md（設計決策）、benchmarks.md（基準數字）
+docs/             deploy.md（部署步驟）、decisions.md（設計決策）、benchmarks.md（基準數字）、high-concurrency.md（高併發評估）
 ```
 
 ## HTTP API 摘要
@@ -260,4 +260,4 @@ docs/             deploy.md（部署步驟）、decisions.md（設計決策）�
 
 ## 基準測試
 
-見 [docs/benchmarks.md](docs/benchmarks.md)。
+見 [docs/benchmarks.md](docs/benchmarks.md)；目前的極限與之後的擴充時機見 [docs/high-concurrency.md](docs/high-concurrency.md)。
