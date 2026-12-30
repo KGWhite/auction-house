@@ -161,3 +161,7 @@ WHERE a.id = ANY (sqlc.arg(ids)::bigint[])
 -- For test players only (Service.SettleNow); the caller holds the row lock.
 -- name: EndAuctionNow :one
 UPDATE auctions SET end_at = clock_timestamp() WHERE id = $1 AND status = 'active' RETURNING item_id;
+
+-- Auctions that the worker should have settled long ago, for GET /stats.
+-- name: CountOverdueAuctions :one
+SELECT count(*) FROM auctions WHERE status = 'active' AND end_at < now() - interval '1 minute';

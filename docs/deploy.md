@@ -154,6 +154,7 @@ sudo auction restore ~/auction.dump
 | 想做的事 | 指令 |
 | --- | --- |
 | 查看是否正常 | `sudo auction status` |
+| 看在線人數與主機負載 | `sudo auction monitor` |
 | 看即時紀錄（按 Ctrl+C 離開） | `sudo make -C /opt/auction-house logs` |
 | 玩家忘記密碼 | `sudo make -C /opt/auction-house reset-password NAME=玩家名稱` |
 | 修改設定 | `sudo nano /opt/auction-house/.env`，可用的項目見 `.env.example` |
@@ -166,6 +167,45 @@ sudo auction restore ~/auction.dump
 - 主機重新開機後，遊戲會自動啟動。
 - `update` 不會更新 PostgreSQL。要套用它的小版本（同樣是 19），先備份，再執行：
   `cd /opt/auction-house && sudo docker compose pull postgres && sudo make up`
+
+### 監控與通知
+
+主機每分鐘檢查一次遊戲，並記錄在線人數、錯誤、出價速度、CPU、流量、記憶體與磁碟。新安裝的主機會自動開啟；
+原本就在執行的主機，更新後執行一次 `sudo auction monitor on` 即可。查看目前的數字與今天的最高人數：
+
+```bash
+sudo auction monitor
+```
+
+要在出問題時收到通知，先準備一個通知網址，兩種擇一：
+
+- **手機（ntfy）**：安裝 ntfy App，訂閱一個別人猜不到的主題名稱，例如 `auction-` 加上一串亂碼。網址是 `https://ntfy.sh/主題名稱`。
+- **Discord**：頻道設定 → 整合 → Webhook → 新增，再複製 Webhook 網址。
+
+```bash
+sudo auction monitor on '通知網址'
+```
+
+設定時會先送出一則測試通知。知道網址的人也能看到或送出通知，請不要公開。
+
+| 會通知的情況 | 持續多久 |
+| --- | --- |
+| 網站沒有回應 | 3 分鐘 |
+| 伺服器錯誤達 1%，而且每分鐘至少 5 個 | 3 分鐘 |
+| 拍賣到期卻沒有結標 | 3 分鐘 |
+| 出價變慢（95% 的出價需要 1 秒以上） | 5 分鐘 |
+| CPU 達 70% | 10 分鐘 |
+| 在線達 3,000 人 | 3 分鐘 |
+| 記憶體剩不到 5%，或磁碟剩不到 10% | 5 分鐘 |
+| 超過 30 小時沒有新的備份 | 立刻 |
+
+同一個問題每天最多通知一次，恢復後會再通知。更新或還原期間不檢查。
+在線人數只算正開著遊戲畫面的人，切到別的分頁或 App 就不算。每月一個紀錄檔，在 `/opt/auction-house/backups/monitor/`，保留約 3 個月。
+
+**整台主機關機、斷網，或只有外面的反向代理、網域出問題時，這個監控不會發現**，因為它就在主機上執行，而且只檢查到主機本身。
+需要的話，另外用外部的網站監測服務（例如 UptimeRobot）定時開啟 `https://你的網域/api/session`。
+
+關閉監控：`sudo auction monitor off`。
 
 ### 測試模式
 

@@ -34,6 +34,7 @@ type Server struct {
 	pub     *notify.Publisher
 	live    *liveHub
 	limits  limits
+	stats   requestStats
 	logger  *log.Logger
 }
 
@@ -49,6 +50,7 @@ func New(cfg config.Config, pool *pgxpool.Pool, svc *auction.Service, pub *notif
 	s := &Server{cfg: cfg, pool: pool, auction: svc, auth: auth.NewService(pool, cfg), queries: db.New(pool), pub: pub, live: newLiveHub(cfg.LivePerIP), limits: newLimits(cfg), logger: logger}
 
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /stats", s.getStats)
 	mux.HandleFunc("GET /api/auctions", s.listAuctions)
 	mux.HandleFunc("GET /api/auctions/{id}", s.getAuction)
 	mux.HandleFunc("POST /api/auctions/{id}/bids", s.placeBid)
@@ -102,7 +104,9 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 					writeError(rec, http.StatusInternalServerError, "internal_error", "internal error")
 				}
 			}
-			s.logger.Printf("%s %s -> %d (%s)", r.Method, r.URL.Path, rec.status, time.Since(start).Round(time.Microsecond))
+			took := time.Since(start)
+			s.stats.record(time.Now(), r, rec.status, took)
+			s.logger.Printf("%s %s -> %d (%s)", r.Method, r.URL.Path, rec.status, took.Round(time.Microsecond))
 		}()
 		next.ServeHTTP(rec, r)
 	})

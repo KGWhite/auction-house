@@ -20,6 +20,7 @@ usage() {
   backup             立刻備份資料庫
   restore [備份檔]   還原資料庫（不指定時列出備份讓你選）
   test-mode          查看測試模式；on 玩家名稱 加入一個帳號，off 全部關閉
+  monitor            查看在線人數與主機負載；on [通知網址] 開啟監控，off 關閉
   status             查看版本、服務、網站與備份狀態
 TXT
 }
@@ -370,6 +371,8 @@ cmd_install() {
   quiet "核對金幣帳本" reconcile
   ln -sfn "$PWD/deploy.sh" /usr/local/bin/auction
   install_timer
+  # Not again once it exists: it may have been switched off.
+  if [ -d /run/systemd/system ] && ! [ -f "$MONITOR_TIMER" ]; then enable_monitor; fi
 
   if [ -n "$proxy" ]; then
     quiet "檢查網站" wait_site 60 || die "遊戲已經啟動，但網站沒有正常回應。請把上面的訊息貼給 Claude。完整紀錄：$LOG"
@@ -684,6 +687,225 @@ cmd_test-mode() {
   fi
 }
 
+# ----------------------------------------------------------------- monitor
+#
+# A systemd timer runs `monitor --tick` once a minute. It appends one line to a
+# monthly CSV file and sends a message to ALERT_URL when something stays wrong,
+# and another when it is over. It runs on the host, because it must also notice
+# when the game itself is down.
+
+MONITOR=backups/monitor # untracked, so updates leave it alone
+MONITOR_TIMER=/etc/systemd/system/auction-monitor.timer
+MONITOR_COLUMNS="time,site,players,visitors,requests,errors,bids,bid_p95_ms,unsettled,cpu_pct,tx_mbit,mem_free_pct,disk_free_pct"
+
+enable_monitor() {
+  cat >/etc/systemd/system/auction-monitor.service <<TXT
+[Unit]
+Description=Check the Auction House server
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=$PWD/deploy.sh monitor --tick
+TimeoutStartSec=50
+# One line per run would fill the journal.
+LogLevelMax=notice
+TXT
+  # Five seconds past the minute, when the server has closed the previous one.
+  cat >"$MONITOR_TIMER" <<'TXT'
+[Unit]
+Description=Check the Auction House server every minute
+
+[Timer]
+OnCalendar=*-*-* *:*:05
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target
+TXT
+  chmod 644 /etc/systemd/system/auction-monitor.service "$MONITOR_TIMER"
+  quiet "設定每分鐘檢查一次" systemctl daemon-reload
+  systemctl enable --now auction-monitor.timer >>"$LOG" 2>&1
+}
+
+set_alert_url() {
+  sed -i '/^# sudo auction monitor$/d; /^ALERT_URL=/d' .env
+  [ -n "$1" ] || return 0
+  if [ -n "$(tail -c 1 .env)" ]; then echo >>.env; fi # an editor may leave out the last newline
+  printf '# sudo auction monitor\nALERT_URL=%s\n' "$1" >>.env
+}
+
+# send_alert TEXT: does nothing without ALERT_URL. TEXT must not need JSON escapes.
+send_alert() {
+  local url
+  url=$(setting ALERT_URL)
+  [ -n "$url" ] || return 0
+  # The URL goes in on stdin: it is a secret, and arguments are visible to every user.
+  case "$url" in
+    https://discord.com/api/webhooks/* | https://discordapp.com/api/webhooks/*)
+      printf 'url = "%s"\n' "$url" | curl -fsS --max-time 10 -o /dev/null -K - \
+        -H 'Content-Type: application/json' --data-binary "{\"content\":\"$1\"}"
+      ;;
+    *) printf 'url = "%s"\n' "$url" | curl -fsS --max-time 10 -o /dev/null -K - --data-binary "$1" ;;
+  esac
+}
+
+# check NAME BAD MINUTES PROBLEM SOLVED: sends PROBLEM once BAD (yes or no) has
+# been yes for MINUTES in a row, again every 24 hours, and SOLVED after 5 good
+# minutes. A message that cannot be sent is tried again a minute later.
+declare -A BAD_FOR GOOD_FOR ALERTED
+check() {
+  local name=$1 now
+  now=$(date +%s)
+  if [ "$2" = yes ]; then
+    BAD_FOR[$name]=$((${BAD_FOR[$name]:-0} + 1))
+    GOOD_FOR[$name]=0
+    if [ "${BAD_FOR[$name]}" -ge "$3" ] && [ $((now - ${ALERTED[$name]:-0})) -ge 86400 ]; then
+      if send_alert "⚠️ 拍賣行：$4"; then ALERTED[$name]=$now; fi
+    fi
+  else
+    BAD_FOR[$name]=0
+    GOOD_FOR[$name]=$((${GOOD_FOR[$name]:-0} + 1))
+    if [ "${ALERTED[$name]:-0}" -gt 0 ] && [ "${GOOD_FOR[$name]}" -ge 5 ]; then
+      if send_alert "✅ 拍賣行：$5"; then ALERTED[$name]=0; fi
+    fi
+  fi
+}
+over() { if [ -n "$1" ] && [ "$1" -ge "$2" ]; then echo yes; else echo no; fi; }
+under() { if [ -n "$1" ] && [ "$1" -lt "$2" ]; then echo yes; else echo no; fi; }
+
+monitor_tick() {
+  # Players are locked out on purpose during an update or a restore.
+  if [ -f backups/.lock ] && ! flock -n backups/.lock true; then return 0; fi
+  mkdir -p "$MONITOR"
+  chmod 700 backups
+  local state=$MONITOR/state file
+  file=$MONITOR/$(date +%Y-%m).csv
+  local LAST_AT=0 LAST_CPU=0 LAST_IDLE=0 LAST_TX=0
+  # shellcheck disable=SC1090 # written below
+  if [ -f "$state" ]; then . "./$state"; fi
+
+  local site=yes name value
+  local -A s=()
+  site_ok || site=no
+  while read -r name value; do
+    if [[ $value =~ ^[0-9]+$ ]]; then s[$name]=$value; fi
+  done < <(timeout 10 docker compose exec -T server wget -q -T 5 -O - http://127.0.0.1:8080/stats 2>/dev/null </dev/null)
+
+  # CPU and traffic are averages since the last run; nothing after a restart.
+  local now cpu_total cpu_idle interface tx=0 cpu='' mbit='' mem disk
+  now=$(date +%s)
+  read -r cpu_total cpu_idle < <(awk '/^cpu / {t = 0; for (i = 2; i <= 9; i++) t += $i; print t, $5 + $6}' /proc/stat)
+  interface=$(awk '$2 == "00000000" && $8 == "00000000" {print $1; exit}' /proc/net/route)
+  if [ -n "$interface" ]; then tx=$(cat "/sys/class/net/$interface/statistics/tx_bytes"); fi
+  if [ "$LAST_AT" -gt 0 ] && [ "$now" -gt "$LAST_AT" ] && [ "$cpu_total" -gt "$LAST_CPU" ] && [ "$tx" -ge "$LAST_TX" ]; then
+    cpu=$((100 - 100 * (cpu_idle - LAST_IDLE) / (cpu_total - LAST_CPU)))
+    mbit=$(((tx - LAST_TX) * 8 / 1000000 / (now - LAST_AT)))
+  fi
+  mem=$(awk '/^MemTotal/ {t = $2} /^MemAvailable/ {a = $2} END {print int(100 * a / t)}' /proc/meminfo)
+  disk=$(df -Pk "$PWD" | awk 'NR == 2 {print int(100 * $4 / ($3 + $4))}')
+
+  [ -f "$file" ] || echo "$MONITOR_COLUMNS" >"$file"
+  printf '%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s\n' "$(date '+%F %H:%M')" "$site" \
+    "${s[players]:-}" "${s[visitors]:-}" "${s[requests]:-}" "${s[errors]:-}" "${s[bids]:-}" "${s[bid_p95_ms]:-}" "${s[unsettled]:-}" \
+    "$cpu" "$mbit" "$mem" "$disk" >>"$file"
+  find "$MONITOR" -name '*.csv' -mtime +90 -delete
+
+  # The reasons for these numbers are in docs/decisions.md.
+  local down=no errors=no backup=no online=$((${s[players]:-0} + ${s[visitors]:-0})) newest
+  [ "$site" = yes ] || down=yes
+  if [ "${s[errors]:-0}" -ge 5 ] && [ $((100 * ${s[errors]:-0})) -ge "${s[requests]:-0}" ]; then errors=yes; fi
+  newest=$(find backups -maxdepth 1 -name '*.dump' -printf '%T@\n' | sort -rn | head -n 1)
+  if [ -n "$newest" ] && [ $((now - ${newest%.*})) -ge 108000 ]; then backup=yes; fi
+  check site "$down" 3 "網站沒有正常回應，玩家可能進不來。" "網站恢復正常。"
+  check errors "$errors" 3 "伺服器錯誤偏多，上一分鐘 ${s[requests]:-0} 個請求中有 ${s[errors]:-0} 個失敗。" "伺服器錯誤已恢復正常。"
+  check unsettled "$(over "${s[unsettled]:-}" 1)" 3 "有 ${s[unsettled]:-0} 場拍賣到期卻沒有結標，worker 可能停了。" "拍賣結標恢復正常。"
+  check bids "$(over "${s[bid_p95_ms]:-}" 1000)" 5 "出價變慢，95% 的出價在 ${s[bid_p95_ms]:-0} 毫秒內完成（平常不到 100）。" "出價速度恢復正常。"
+  check cpu "$(over "$cpu" 70)" 10 "主機 CPU 持續超過 70%（目前 ${cpu}%），在線 $online 人。" "主機 CPU 恢復正常。"
+  check online "$(over "$online" 3000)" 3 "在線人數達到 $online 人，該處理 docs/high-concurrency.md 的下一步了。" "在線人數回到 3000 人以下。"
+  check memory "$(under "$mem" 5)" 5 "主機記憶體只剩 ${mem}%。" "主機記憶體恢復正常。"
+  check disk "$(under "$disk" 10)" 5 "主機磁碟只剩 ${disk}%，用完後遊戲會停止。" "主機磁碟空間恢復正常。"
+  check backup "$backup" 1 "超過 30 小時沒有新的備份。" "備份恢復正常。"
+
+  {
+    printf 'LAST_AT=%s LAST_CPU=%s LAST_IDLE=%s LAST_TX=%s\n' "$now" "$cpu_total" "$cpu_idle" "$tx"
+    # Without -A they would become plain arrays when read again.
+    for name in "${!BAD_FOR[@]}"; do
+      printf 'BAD_FOR[%s]=%s GOOD_FOR[%s]=%s ALERTED[%s]=%s\n' "$name" "${BAD_FOR[$name]}" \
+        "$name" "${GOOD_FOR[$name]:-0}" "$name" "${ALERTED[$name]:-0}"
+    done
+  } >"$state.new"
+  mv "$state.new" "$state"
+}
+
+monitor_on() { systemctl is-active --quiet auction-monitor.timer 2>/dev/null; }
+
+show_monitor() {
+  local file
+  file=$MONITOR/$(date +%Y-%m).csv
+  if ! monitor_on; then echo "監控：關閉。開啟：sudo auction monitor on"; return; fi
+  if [ -n "$(setting ALERT_URL)" ]; then
+    echo "監控：開啟，有問題時會通知"
+  else
+    echo "監控：開啟，但沒有設定通知。設定：sudo auction monitor on 通知網址"
+  fi
+  [ -f "$file" ] || { echo "還沒有紀錄，請一分鐘後再看。"; return; }
+  awk -F, -v today="$(date +%F)" '
+    function shown(v, unit) { return v == "" ? "沒有資料" : v unit }
+    NR == 1 { next }
+    { last = $0 }
+    index($1, today) == 1 {
+      online = $3 + $4
+      if (peak == "" || online > peak) { peak = online; at = substr($1, 12) }
+      if ($10 > cpu + 0) cpu = $10
+      requests += $5; errors += $6
+      if ($2 == "no") down++
+    }
+    END {
+      if (last == "") { print "還沒有紀錄，請一分鐘後再看。"; exit }
+      split(last, v, ",")
+      printf "最近一次（%s）\n", v[1]
+      printf "  在線：%s，未登入的訪客 %s\n", shown(v[3], " 人"), shown(v[4], " 人")
+      printf "  請求：每分鐘 %s，其中錯誤 %s\n", shown(v[5], " 個"), shown(v[6], " 個")
+      printf "  出價：%s%s\n", shown(v[7], " 次"), v[7] > 0 ? "，95% 在 " v[8] " 毫秒內完成" : ""
+      printf "  主機：CPU %s，送出 %s，記憶體剩 %s，磁碟剩 %s\n", shown(v[10], "%"), shown(v[11], " Mbit/s"), shown(v[12], "%"), shown(v[13], "%")
+      if (peak != "") printf "今天：最多 %d 人（%s），CPU 最高 %d%%，錯誤 %d／%d 個請求，網站異常 %d 分鐘\n", peak, at, cpu, errors, requests, down
+    }' "$file"
+  echo "完整紀錄：$PWD/$file"
+}
+
+cmd_monitor() {
+  need_install
+  case "${1:-}" in
+    --tick) monitor_tick ;;
+    '') show_monitor ;;
+    on)
+      [ $# -le 2 ] || die "用法：sudo auction monitor on [通知網址]"
+      [ -d /run/systemd/system ] || die "這台主機沒有 systemd，無法定時檢查。"
+      lock 5
+      if [ -n "${2:-}" ]; then
+        # These characters are safe in .env, which docker compose reads too.
+        [[ $2 =~ ^https?://[A-Za-z0-9._~:/?=\&%+-]+$ ]] || die "「$2」不是有效的網址。"
+        local before
+        before=$(setting ALERT_URL)
+        set_alert_url "$2"
+        if ! send_alert "✅ 拍賣行：通知設定成功，有問題時會傳到這裡。" 2>/dev/null; then
+          set_alert_url "$before"
+          die "測試通知傳送失敗，設定沒有改變。請確認網址是否完整。"
+        fi
+        echo "已送出一則測試通知，請確認有沒有收到。"
+      fi
+      enable_monitor
+      echo "監控已開啟，每分鐘檢查一次。查看：sudo auction monitor"
+      ;;
+    off)
+      systemctl disable --now auction-monitor.timer >/dev/null 2>&1 || true
+      echo "監控已關閉，紀錄與通知網址都保留。"
+      ;;
+    *) die "用法：sudo auction monitor [on 通知網址 | off]" ;;
+  esac
+}
+
 cmd_status() {
   need_install
   local newest age
@@ -705,6 +927,7 @@ cmd_status() {
     echo "備份：最新的是 $age 小時前的 $(basename "$newest")"
     [ "$age" -lt 30 ] || echo "注意：超過一天沒有備份，請查看 systemctl status auction-backup"
   fi
+  if ! monitor_on; then echo "監控：關閉。開啟：sudo auction monitor on"; else echo "監控：開啟，數字請執行 sudo auction monitor"; fi
   df -h --output=avail,pcent / | awk 'NR == 2 {print "磁碟：剩餘 " $1 "，已使用 " $2}'
 }
 
@@ -713,7 +936,7 @@ main() {
   cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
   local command=${1:-}
   case "$command" in
-    install | update | rollback | backup | restore | test-mode | status) ;;
+    install | update | rollback | backup | restore | test-mode | monitor | status) ;;
     *) usage; [ -z "$command" ] && exit 0 || exit 2 ;;
   esac
   [ "$(id -u)" = 0 ] || { echo "請加上 sudo 執行。"; exit 1; }
