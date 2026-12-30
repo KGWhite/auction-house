@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, isOutcomeUnknown } from '../api'
+import { useTeam } from '../changes'
 import { formatGold } from '../format'
 import { errorMessage, itemTypeLabel } from '../labels'
 import { sellWarnings } from '../sell'
@@ -36,7 +37,8 @@ export function SellDialog({ viewer, item, price, roster, onSold, onClose }: Pro
   const isSlave = item.type === 'slave'
   // Only the dungeon knows who is on the team.
   const dungeon = useQuery({ queryKey: ['dungeon', viewer], queryFn: () => api.dungeon(viewer), enabled: isSlave })
-  const warnings = isSlave ? sellWarnings(item.id, roster, dungeon.data) : []
+  const { team } = useTeam(viewer, dungeon.data)
+  const warnings = isSlave ? sellWarnings(item.id, roster, team, dungeon.data?.starter_available ?? false) : []
 
   return (
     <Dialog title={`賣出「${item.name}」？`} subtitle={`${item.level} 級${itemTypeLabel(item.type)}`} onClose={onClose}>

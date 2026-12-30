@@ -33,6 +33,34 @@ export function showView(view: View) {
   window.location.hash = view
 }
 
+// Kept in the history entry, so they last through a reload and end with the entry.
+interface EntryState {
+  /** The view that opened this one and is one step back. */
+  from?: View
+  /** Where the page was scrolled to when another view was opened from it. */
+  scroll?: number
+}
+
+const entryState = () => window.history.state as EntryState | null
+
+/** Opens a view that offers to go back to the current one. */
+export function openFrom(from: View, view: View) {
+  window.history.replaceState({ ...entryState(), scroll: window.scrollY } satisfies EntryState, '')
+  window.history.pushState({ from } satisfies EntryState, '', `#${view}`)
+  window.dispatchEvent(new PopStateEvent('popstate'))
+}
+
+/** The view to go back to, if this one was opened from there. */
+export function useOpenedFrom(): View | null {
+  return useSyncExternalStore(subscribe, () => entryState()?.from ?? null)
+}
+
+/** Scrolls to where the player left this view through openFrom. */
+export function restoreScroll() {
+  const y = entryState()?.scroll
+  if (y !== undefined) window.scrollTo(0, y)
+}
+
 /** Changes the address without loading a page. */
 export function navigate(url: string, how: 'push' | 'replace') {
   if (how === 'push') window.history.pushState(null, '', url)

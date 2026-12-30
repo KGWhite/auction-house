@@ -136,6 +136,39 @@ func TestSellItem(t *testing.T) {
 	}
 }
 
+// Selling members of the saved team leaves the rest of it usable.
+func TestSellTeamMember(t *testing.T) {
+	h := newHarness(t)
+	u := testutil.NewUser(t, h.pool, 15, 0)
+	a, b := testutil.NewWonItem(t, h.pool, u, "slave", 0, 400, 500), testutil.NewWonItem(t, h.pool, u, "slave", 0, 400, 500)
+	save := func(team string) response { return h.do("PUT", "/api/me/dungeon/team", u, `{"team": `+team+`}`) }
+	fight := func(team, key string) response {
+		return h.do("POST", "/api/me/dungeon/fights", u, `{"floor": 1, "team": `+team+`}`, "Idempotency-Key", key)
+	}
+	both, left := fmt.Sprintf("[%d,%d]", a, b), fmt.Sprintf("[%d]", b)
+	if r := save(both); r.status != 200 {
+		t.Fatalf("save: %d %s", r.status, r.raw)
+	}
+	if r := h.do("POST", fmt.Sprintf("/api/me/items/%d/sale", a), u, ""); r.status != 200 {
+		t.Fatalf("sell: %d %s", r.status, r.raw)
+	}
+	if r := h.do("GET", "/api/me/dungeon", u, ""); r.status != 200 || len(r.json()["slaves"].([]any)) != 1 {
+		t.Errorf("dungeon: %d %s", r.status, r.raw)
+	}
+	for name, r := range map[string]response{"save": save(both), "fight": fight(both, "k1")} {
+		if r.status != 404 || r.errorField("code") != "slave_not_found" {
+			t.Errorf("%s with a sold slave: %d %s", name, r.status, r.raw)
+		}
+	}
+	if r := save(left); r.status != 200 {
+		t.Errorf("save the rest: %d %s", r.status, r.raw)
+	}
+	if r := fight(left, "k2"); r.status != 200 {
+		t.Errorf("fight with the rest: %d %s", r.status, r.raw)
+	}
+	testutil.RequireInvariants(t, h.pool)
+}
+
 func TestFilterSlavesAndEquipment(t *testing.T) {
 	h := newHarness(t)
 	if r := h.do("POST", "/api/dev/refresh", 0, ""); r.status != 200 {

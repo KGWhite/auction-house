@@ -5,8 +5,8 @@ export const POSITIONS = ['前排', '中排', '後排'] as const
 
 const FRONT_FIRST: SlaveKind[] = ['guard', 'net', 'blade']
 
-/** The team of the last fight, or a sensible first one: one slave of each kind as far as possible, guards in front. */
-export function initialTeam(last: number[], slaves: DungeonSlave[]): number[] {
+/** The team chosen last, or a sensible first one: one slave of each kind as far as possible, guards in front. */
+export function currentTeam(last: number[], slaves: DungeonSlave[]): number[] {
   const known = last.filter((id) => slaves.some((s) => s.id === id))
   if (known.length > 0) return known
   const picked = FRONT_FIRST.flatMap((kind) => slaves.find((s) => s.kind === kind) ?? [])
@@ -17,9 +17,9 @@ export function initialTeam(last: number[], slaves: DungeonSlave[]): number[] {
     .map((s) => s.id)
 }
 
-/** Adds a slave behind the others, or removes it; a full team stays as it is. */
+/** Adds a slave behind the others, or removes it. A full team stays as it is, and the last member stays too. */
 export function toggleMember(team: number[], id: number): number[] {
-  if (team.includes(id)) return team.filter((x) => x !== id)
+  if (team.includes(id)) return team.length > 1 ? team.filter((x) => x !== id) : team
   return team.length < TEAM_SIZE ? [...team, id] : team
 }
 
@@ -38,6 +38,21 @@ export function expeditionTries(e: Expedition, elapsed: number): { tries: number
   const since = elapsed - e.next_seconds
   const tries = e.tries + 1 + Math.floor(since / e.interval_seconds)
   return tries >= e.max ? { tries: e.max, wait: 0 } : { tries, wait: e.interval_seconds - (since % e.interval_seconds) }
+}
+
+/** What the player was looking at in the dungeon; null until they choose. */
+export interface Choice {
+  mode: 'climb' | 'expedition' | null
+  floor: number | null
+}
+
+export function parseChoice(raw: string | null): Choice {
+  try {
+    const { mode, floor } = JSON.parse(raw ?? '') as Partial<Choice>
+    return { mode: mode === 'climb' || mode === 'expedition' ? mode : null, floor: Number.isInteger(floor) ? floor! : null }
+  } catch {
+    return { mode: null, floor: null }
+  }
 }
 
 /** What every fighter has left after the first `shown` strikes. */

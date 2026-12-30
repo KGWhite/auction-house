@@ -128,7 +128,7 @@ export interface Dungeon {
   unlimited: boolean
   reset_seconds: number
   starter_available: boolean
-  /** The slaves of the last fight, front to back. */
+  /** The slaves chosen last, front to back; empty before the first choice. */
   team: number[]
   slaves: DungeonSlave[]
   expedition: Expedition

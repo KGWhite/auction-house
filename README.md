@@ -245,6 +245,7 @@ docs/             deploy.md（部署步驟）、decisions.md（設計決策）�
 | `DELETE /api/me/slaves/{id}/equipment` | 卸下一名奴隸的全部裝備；回傳與 `roster` 相同的內容，重送不會改變結果 |
 | `POST /api/me/items/{id}/sale` | 賣出裝備或奴隸，回傳 `{"gold": 146}`；重送會得到相同結果，不會重複付款。賣價在 `roster` 與 `inbox` 的 `sell_price`（不能賣時為 null） |
 | `GET /api/me/dungeon` | 地下城進度、下一層的敵人與獎勵、今天還能輸幾次、可出戰的奴隸；`expedition` 為遠征的剩餘次數、恢復時間與各層金幣 |
+| `PUT /api/me/dungeon/team` | 記住出戰隊伍 `{"team": [12, 15, 9]}`（由前到後 1–3 名奴隸），可安全重送；回傳與 `GET /api/me/dungeon` 相同的內容 |
 | `POST /api/me/dungeon/fights` | 挑戰下一層 `{"floor": 7, "team": [12, 15, 9]}`（由前到後 1–3 名奴隸），標頭 `Idempotency-Key` 必填；回傳勝負、金幣與每一擊 |
 | `POST /api/me/dungeon/expeditions` | 遠征：再打一次已通關的樓層，請求與回傳格式同上；輸贏都用掉一次遠征，不影響樓層與當天的失敗次數 |
 | `POST /api/me/dungeon/starter` | 領取新手奴隸（每人一次），回傳與 `GET /api/me/dungeon` 相同的內容 |
