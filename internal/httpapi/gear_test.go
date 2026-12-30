@@ -33,6 +33,24 @@ func TestRosterAndWear(t *testing.T) {
 	check(h.do("PUT", path, u, on), 250, float64(slave))
 	check(h.do("GET", "/api/me/roster", u, ""), 250, float64(slave))
 	check(h.do("PUT", path, u, `{"slave_id": null}`), 100, nil)
+	check(h.do("PUT", path, u, on), 250, float64(slave))
+	all := fmt.Sprintf("/api/me/slaves/%d/equipment", slave)
+	for _, c := range []struct {
+		path string
+		user int64
+		want int
+		code string
+	}{
+		{all, 0, 401, "unauthorized"},
+		{all, other, 404, "slave_not_found"},
+		{"/api/me/slaves/abc/equipment", u, 404, "slave_not_found"},
+	} {
+		if r := h.do("DELETE", c.path, c.user, ""); r.status != c.want || r.errorField("code") != c.code {
+			t.Errorf("DELETE %s: %d %s", c.path, r.status, r.raw)
+		}
+	}
+	check(h.do("GET", "/api/me/roster", u, ""), 250, float64(slave))
+	check(h.do("DELETE", all, u, ""), 100, nil)
 
 	for _, c := range []struct {
 		path string

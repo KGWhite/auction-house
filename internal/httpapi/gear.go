@@ -84,6 +84,26 @@ func (s *Server) wearEquipment(w http.ResponseWriter, r *http.Request) {
 	}
 
 	roster, err := gear.Wear(r.Context(), s.pool, uid, itemID, slaveID)
+	s.writeRoster(w, roster, err)
+}
+
+// takeOffAll takes everything off one slave. It can be repeated as well.
+func (s *Server) takeOffAll(w http.ResponseWriter, r *http.Request) {
+	uid, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	slaveID, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "slave_not_found", "you do not own this slave")
+		return
+	}
+	roster, err := gear.TakeOffAll(r.Context(), s.pool, uid, slaveID)
+	s.writeRoster(w, roster, err)
+}
+
+// writeRoster answers a change of equipment with its outcome.
+func (s *Server) writeRoster(w http.ResponseWriter, roster gear.Roster, err error) {
 	switch {
 	case errors.Is(err, gear.ErrItemNotFound):
 		writeError(w, http.StatusNotFound, "item_not_found", "you do not own this equipment")

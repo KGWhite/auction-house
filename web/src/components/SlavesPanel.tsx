@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api'
+import { pickSlave } from '../compare'
 import { formatGold } from '../format'
 import { ITEM_TYPES, STAT_KEYS, STAT_LABELS, errorMessage, itemTypeLabel } from '../labels'
 import type { Equipment, Roster, Slave, Viewer } from '../types'
@@ -19,16 +20,23 @@ interface Props {
 export function SlavesPanel({ viewer, roster, failed, selectedId, onSelect, onShowAuctions }: Props) {
   const queryClient = useQueryClient()
   const [slot, setSlot] = useState<string | null>(null)
+  const showResult = async (after: Roster) => {
+    const key = ['roster', viewer]
+    // A response still on its way may be older than this one.
+    await queryClient.cancelQueries({ queryKey: key })
+    queryClient.setQueryData(key, after)
+    setSlot(null)
+  }
+  const reload = () => queryClient.invalidateQueries({ queryKey: ['roster', viewer] })
   const wear = useMutation({
     mutationFn: ({ itemId, slaveId }: { itemId: number; slaveId: number | null }) => api.wear(viewer, itemId, slaveId),
-    onSuccess: async (after) => {
-      const key = ['roster', viewer]
-      // A response still on its way may be older than this one.
-      await queryClient.cancelQueries({ queryKey: key })
-      queryClient.setQueryData(key, after)
-      setSlot(null)
-    },
-    onError: () => queryClient.invalidateQueries({ queryKey: ['roster', viewer] }),
+    onSuccess: showResult,
+    onError: reload,
+  })
+  const takeOffAll = useMutation({
+    mutationFn: (slaveId: number) => api.takeOffAll(viewer, slaveId),
+    onSuccess: showResult,
+    onError: reload,
   })
 
   const openSlot = (type: string) => {
@@ -36,7 +44,7 @@ export function SlavesPanel({ viewer, roster, failed, selectedId, onSelect, onSh
     setSlot(type)
   }
 
-  const slave = roster?.slaves.find((s) => s.id === selectedId) ?? roster?.slaves[0]
+  const slave = pickSlave(roster, selectedId)
 
   return (
     <section className="slab">
@@ -56,7 +64,15 @@ export function SlavesPanel({ viewer, roster, failed, selectedId, onSelect, onSh
       ) : (
         <div className="lg:grid lg:grid-cols-[17rem_1fr]">
           <SlaveList slaves={roster.slaves} selected={slave} onSelect={onSelect} />
-          <SlaveSheet slave={slave} equipment={roster.equipment} onOpen={openSlot} />
+          <SlaveSheet slave={slave} equipment={roster.equipment} onOpen={openSlot}>
+            <TakeOffAll
+              key={slave.id}
+              count={roster.equipment.filter((e) => e.slave_id === slave.id).length}
+              pending={takeOffAll.isPending}
+              error={takeOffAll.isError && takeOffAll.variables === slave.id ? errorMessage(takeOffAll.error) : null}
+              onConfirm={() => takeOffAll.mutate(slave.id)}
+            />
+          </SlaveSheet>
         </div>
       )}
       {slot && slave && roster && (
@@ -78,7 +94,7 @@ export function SlavesPanel({ viewer, roster, failed, selectedId, onSelect, onSh
 /** A row to swipe through on phones, a column next to the sheet on wide screens. */
 function SlaveList({ slaves, selected, onSelect }: { slaves: Slave[]; selected: Slave; onSelect: (id: number) => void }) {
   return (
-    <ul className="flex gap-2 overflow-x-auto border-b border-[#dccdaf] p-3 lg:max-h-[34rem] lg:flex-col lg:overflow-y-auto lg:border-r lg:border-b-0" data-testid="slave-list">
+    <ul className="flex gap-2 overflow-x-auto border-b border-[#dccdaf] p-3 lg:max-h-[40rem] lg:flex-col lg:overflow-y-auto lg:border-r lg:border-b-0" data-testid="slave-list">
       {slaves.map((s) => (
         <li key={s.id} className="shrink-0">
           <button
@@ -101,7 +117,14 @@ function SlaveList({ slaves, selected, onSelect }: { slaves: Slave[]; selected: 
   )
 }
 
-function SlaveSheet({ slave, equipment, onOpen }: { slave: Slave; equipment: Equipment[]; onOpen: (slot: string) => void }) {
+interface SheetProps {
+  slave: Slave
+  equipment: Equipment[]
+  onOpen: (slot: string) => void
+  children: ReactNode
+}
+
+function SlaveSheet({ slave, equipment, onOpen, children }: SheetProps) {
   const slots = (types: string[]) => (
     <div className="flex flex-col justify-between gap-3">
       {types.map((t) => (
@@ -142,6 +165,44 @@ function SlaveSheet({ slave, equipment, onOpen }: { slave: Slave; equipment: Equ
         </div>
         {slots(ITEM_TYPES.slice(4))}
       </div>
+      {children}
+    </div>
+  )
+}
+
+/** Asks once more, because putting everything back on takes a tap or two per item. */
+function TakeOffAll({ count, pending, error, onConfirm }: { count: number; pending: boolean; error: string | null; onConfirm: () => void }) {
+  const [asking, setAsking] = useState(false)
+  return (
+    <div className="mx-auto mt-5 max-w-lg text-center">
+      {error && (
+        <p role="alert" className="mb-2 text-sm font-medium text-pompeii">
+          {error}
+        </p>
+      )}
+      {asking && count > 0 ? (
+        <div className="flex flex-wrap items-center justify-center gap-3">
+          <p className="w-full sm:w-auto">確定卸下身上 {count} 件裝備？</p>
+          <button
+            type="button"
+            className="btn px-6 pt-2 pb-2.5"
+            disabled={pending}
+            onClick={() => {
+              setAsking(false)
+              onConfirm()
+            }}
+          >
+            全部卸下
+          </button>
+          <button type="button" className="btn-plain px-6 py-2" onClick={() => setAsking(false)}>
+            取消
+          </button>
+        </div>
+      ) : (
+        <button type="button" className="btn-plain px-6 py-2 disabled:cursor-not-allowed disabled:opacity-60" disabled={count === 0 || pending} onClick={() => setAsking(true)}>
+          {pending ? '處理中…' : count === 0 ? '身上沒有裝備' : `卸下全部裝備（${count} 件）`}
+        </button>
+      )}
     </div>
   )
 }

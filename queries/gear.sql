@@ -19,6 +19,9 @@ DELETE FROM slave_equipment WHERE item_id = $1;
 -- name: ClearSlot :exec
 DELETE FROM slave_equipment WHERE slave_id = $1 AND slot = $2;
 
+-- name: ClearSlave :exec
+DELETE FROM slave_equipment WHERE slave_id = $1;
+
 -- name: PutOnItem :exec
 INSERT INTO slave_equipment (item_id, slave_id, owner_id, slot)
 VALUES ($1, $2, $3, $4);

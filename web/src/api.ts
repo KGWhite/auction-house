@@ -119,6 +119,8 @@ export const api = {
   /** Puts an item on a slave, or takes it off with null. Returns everything as it is afterwards; safe to repeat. */
   wear: (viewer: Viewer, itemId: number, slaveId: number | null) =>
     request<Roster>(`/api/me/equipment/${itemId}`, { method: 'PUT', viewer, body: { slave_id: slaveId } }),
+  /** Takes everything off a slave; answers like wear. */
+  takeOffAll: (viewer: Viewer, slaveId: number) => request<Roster>(`/api/me/slaves/${slaveId}/equipment`, { method: 'DELETE', viewer }),
   auctions: (viewer: Viewer | null, f: Filters) =>
     request<{ auctions: Auction[] }>(auctionsPath(f), { viewer }).then((r) => r.auctions),
   placeBid: (viewer: Viewer, auctionId: number, amount: number) =>
