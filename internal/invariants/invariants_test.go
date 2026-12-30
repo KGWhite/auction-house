@@ -430,3 +430,44 @@ func TestDetectsDungeonMismatch(t *testing.T) {
 		t.Fatalf("got %v, want 3 dungeon violations", got)
 	}
 }
+
+func TestDetectsBrokenSales(t *testing.T) {
+	ctx := context.Background()
+	for name, c := range map[string]struct {
+		sell func(q *db.Queries, seller, other, item int64) error
+		want []string
+	}{
+		"sold": {func(q *db.Queries, seller, _, item int64) error {
+			if _, err := q.SetItemOwner(ctx, db.SetItemOwnerParams{ID: item}); err != nil {
+				return err
+			}
+			return wallet.GrantSale(ctx, q, seller, 100, item)
+		}, nil},
+		"paid, but the item stayed": {func(q *db.Queries, seller, _, item int64) error {
+			return wallet.GrantSale(ctx, q, seller, 100, item)
+		}, []string{invariants.CodeSettledAuction}},
+		"gone without a sale": {func(q *db.Queries, _, _, item int64) error {
+			_, err := q.SetItemOwner(ctx, db.SetItemOwnerParams{ID: item})
+			return err
+		}, []string{invariants.CodeSettledAuction}},
+		"paid to somebody else": {func(q *db.Queries, _, other, item int64) error {
+			return wallet.GrantSale(ctx, q, other, 100, item)
+		}, []string{invariants.CodeSale}},
+		"as much as it cost": {func(q *db.Queries, seller, _, item int64) error {
+			if _, err := q.SetItemOwner(ctx, db.SetItemOwnerParams{ID: item}); err != nil {
+				return err
+			}
+			return wallet.GrantSale(ctx, q, seller, 500, item)
+		}, []string{invariants.CodeSale}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pool := testutil.Pool(t)
+			seller, other := testutil.NewUser(t, pool, 15, 0), testutil.NewUser(t, pool, 15, 0)
+			item := testutil.NewWonItem(t, pool, seller, "ring", 10, 400, 500)
+			if err := db.InTx(ctx, pool, func(q *db.Queries) error { return c.sell(q, seller, other, item) }); err != nil {
+				t.Fatal(err)
+			}
+			requireOnly(t, codes(t, pool), c.want...)
+		})
+	}
+}

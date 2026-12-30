@@ -11,9 +11,10 @@ const STYLES: Record<Notice['kind'], string> = {
   outbid: 'bg-[#fff1d6] text-[#5a2405] ring-ember',
   won: 'bg-laurel text-[#fdf6e3] ring-gold',
   level: 'bg-wine text-[#fdf0d8] ring-gold',
+  sold: 'bg-laurel text-[#fdf6e3] ring-gold',
 }
 
-const ICONS: Record<Notice['kind'], string> = { outbid: swords, won: laurel, level: standard }
+const ICONS: Record<Notice['kind'], string> = { outbid: swords, won: laurel, level: standard, sold: laurel }
 
 interface Props {
   notices: Notice[]

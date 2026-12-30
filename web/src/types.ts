@@ -67,6 +67,8 @@ export interface InboxItem {
   auction_id: number | null
   item: (Item & { id: number }) | null
   price_paid: number | null
+  /** What selling it pays; null when it cannot be sold. */
+  sell_price: number | null
 }
 
 export interface Slave {
@@ -76,12 +78,16 @@ export interface Slave {
   base: Stats
   /** With the equipment it wears. */
   total: Stats
+  /** What selling it pays; null when it cannot be sold. */
+  sell_price: number | null
 }
 
 export interface Equipment extends Item {
   id: number
   /** The slave that wears it. */
   slave_id: number | null
+  /** What selling it pays; null when it cannot be sold. */
+  sell_price: number | null
 }
 
 export interface Roster {

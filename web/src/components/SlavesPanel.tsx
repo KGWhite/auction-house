@@ -7,6 +7,7 @@ import { ITEM_TYPES, STAT_KEYS, STAT_LABELS, errorMessage, itemTypeLabel } from 
 import type { Equipment, Roster, Slave, Viewer } from '../types'
 import { EquipmentDialog } from './EquipmentDialog'
 import { ItemArt } from './ItemArt'
+import { SellDialog } from './SellDialog'
 
 interface Props {
   viewer: Viewer
@@ -15,11 +16,13 @@ interface Props {
   selectedId: number | null
   onSelect: (id: number) => void
   onShowAuctions: (type: string) => void
+  onSold: (name: string, gold: number) => void
 }
 
-export function SlavesPanel({ viewer, roster, failed, selectedId, onSelect, onShowAuctions }: Props) {
+export function SlavesPanel({ viewer, roster, failed, selectedId, onSelect, onShowAuctions, onSold }: Props) {
   const queryClient = useQueryClient()
   const [slot, setSlot] = useState<string | null>(null)
+  const [selling, setSelling] = useState<Slave | null>(null)
   const showResult = async (after: Roster) => {
     const key = ['roster', viewer]
     // A response still on its way may be older than this one.
@@ -72,8 +75,27 @@ export function SlavesPanel({ viewer, roster, failed, selectedId, onSelect, onSh
               error={takeOffAll.isError && takeOffAll.variables === slave.id ? errorMessage(takeOffAll.error) : null}
               onConfirm={() => takeOffAll.mutate(slave.id)}
             />
+            <div className="mt-3 text-center text-sm text-ink-soft">
+              {slave.sell_price === null ? (
+                '這名奴隸不能賣出'
+              ) : (
+                <button type="button" className="cursor-pointer px-3 py-2 font-medium text-pompeii underline" onClick={() => setSelling(slave)}>
+                  賣出這名奴隸（{formatGold(slave.sell_price)} 金幣）
+                </button>
+              )}
+            </div>
           </SlaveSheet>
         </div>
+      )}
+      {selling && selling.sell_price !== null && roster && (
+        <SellDialog
+          viewer={viewer}
+          item={{ id: selling.id, name: selling.name, type: 'slave', level: selling.level, stats: selling.base }}
+          price={selling.sell_price}
+          roster={roster}
+          onSold={onSold}
+          onClose={() => setSelling(null)}
+        />
       )}
       {slot && slave && roster && (
         <EquipmentDialog

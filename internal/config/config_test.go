@@ -70,6 +70,8 @@ func TestLoadInvalid(t *testing.T) {
 		{"EXPEDITION_INTERVAL": "0s"},
 		{"EXPEDITION_MAX": "0"},
 		{"EXPEDITION_GOLD_BASE": "0"},
+		{"SELL_PERCENT": "-1"},
+		{"SELL_PERCENT": "100"},
 		{"BRACKET_MIN": "3", "BRACKET_MAX": "2"},
 		{"SETTLE_INTERVAL": "nonsense"},
 		{"SESSION_TTL": "0s"},

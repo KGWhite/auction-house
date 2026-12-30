@@ -28,6 +28,8 @@ type Slave struct {
 	Level int
 	Base  Stats // without equipment
 	Total Stats // what it fights with
+
+	StartPrice int64 // of its auction; 0 when it was never auctioned
 }
 
 // Equipment is a piece of equipment that a player owns.
@@ -38,6 +40,8 @@ type Equipment struct {
 	Level  int
 	Stats  Stats
 	WornBy *int64 // slave id, nil while nobody wears it
+
+	StartPrice int64 // of its auction
 }
 
 // Roster is everything a player can fight with, highest level first.
@@ -57,12 +61,16 @@ func Load(ctx context.Context, q *db.Queries, userID int64) (Roster, error) {
 	worn := map[int64]Stats{}
 	for _, row := range rows {
 		stats := ItemStats(row.Attack, row.Defense, row.Agility, row.Level)
+		var startPrice int64
+		if row.StartPrice != nil {
+			startPrice = *row.StartPrice
+		}
 		if row.Type == TypeSlave {
-			r.Slaves = append(r.Slaves, Slave{ID: row.ID, Name: row.Name, Level: int(row.Level), Base: stats})
+			r.Slaves = append(r.Slaves, Slave{ID: row.ID, Name: row.Name, Level: int(row.Level), Base: stats, StartPrice: startPrice})
 			continue
 		}
 		r.Equipment = append(r.Equipment, Equipment{
-			ID: row.ID, Name: row.Name, Type: row.Type, Level: int(row.Level), Stats: stats, WornBy: row.SlaveID,
+			ID: row.ID, Name: row.Name, Type: row.Type, Level: int(row.Level), Stats: stats, WornBy: row.SlaveID, StartPrice: startPrice,
 		})
 		if row.SlaveID != nil {
 			worn[*row.SlaveID] = worn[*row.SlaveID].Add(stats)

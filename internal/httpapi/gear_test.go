@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"testing"
 
+	"auctionhouse/internal/config"
 	"auctionhouse/internal/testutil"
 )
 
@@ -73,6 +74,65 @@ func TestRosterAndWear(t *testing.T) {
 	}
 	if r := h.do("GET", "/api/me/roster", 0, ""); r.status != 401 {
 		t.Errorf("anonymous roster: %d", r.status)
+	}
+}
+
+func TestSellItem(t *testing.T) {
+	h := newHarness(t)
+	u, other := testutil.NewUser(t, h.pool, 15, 1000), testutil.NewUser(t, h.pool, 15, 0)
+	slave, boots := testutil.NewWonItem(t, h.pool, u, "slave", 0, 400, 500), testutil.NewWonItem(t, h.pool, u, "boots", 0, 90, 90)
+	starter := testutil.NewOwnedItem(t, h.pool, u, "slave", 0)
+	if r := h.do("PUT", fmt.Sprintf("/api/me/equipment/%d", boots), u, fmt.Sprintf(`{"slave_id": %d}`, slave)); r.status != 200 {
+		t.Fatalf("wear: %d %s", r.status, r.raw)
+	}
+	path := func(id int64) string { return fmt.Sprintf("/api/me/items/%d/sale", id) }
+
+	prices := map[float64]any{}
+	roster := h.do("GET", "/api/me/roster", u, "").json()
+	for _, e := range append(roster["slaves"].([]any), roster["equipment"].([]any)...) {
+		prices[e.(map[string]any)["id"].(float64)] = e.(map[string]any)["sell_price"]
+	}
+	if prices[float64(slave)] != 100.0 || prices[float64(boots)] != 22.0 || prices[float64(starter)] != nil {
+		t.Fatalf("prices %v", prices)
+	}
+	if e := h.do("GET", "/api/me/inbox", u, "").json()["items"].([]any); len(e) != 2 || e[0].(map[string]any)["sell_price"] != 22.0 {
+		t.Fatalf("inbox %v", e)
+	}
+
+	for _, c := range []struct {
+		path string
+		user int64
+		want int
+		code string
+	}{
+		{path(slave), 0, 401, "unauthorized"},
+		{path(slave), other, 404, "item_not_found"},
+		{"/api/me/items/abc/sale", u, 404, "item_not_found"},
+		{path(starter), u, 409, "not_sellable"},
+		{path(boots), u, 409, "item_worn"},
+	} {
+		if r := h.do("POST", c.path, c.user, ""); r.status != c.want || r.errorField("code") != c.code {
+			t.Errorf("POST %s: %d %s", c.path, r.status, r.raw)
+		}
+	}
+
+	for range 2 { // the second is a retry
+		if r := h.do("POST", path(slave), u, ""); r.status != 200 || r.json()["gold"] != 100.0 {
+			t.Fatalf("sell: %d %s", r.status, r.raw)
+		}
+	}
+	// Left are the boots and the free slave.
+	if me := h.do("GET", "/api/me", u, "").json(); me["gold_available"] != 1100.0 || me["inbox_count"] != 2.0 {
+		t.Errorf("me %v", me)
+	}
+	if e := h.do("GET", "/api/me/inbox", u, "").json()["items"].([]any); len(e) != 1 || e[0].(map[string]any)["item"].(map[string]any)["type"] != "boots" {
+		t.Errorf("inbox after the sale %v", e)
+	}
+	testutil.RequireInvariants(t, h.pool)
+
+	off := newHarnessOn(t, h.pool, func(c *config.Config) { c.SellPercent = 0 })
+	if e := off.do("GET", "/api/me/inbox", u, "").json()["items"].([]any); e[0].(map[string]any)["sell_price"] != nil {
+		t.Errorf("inbox while selling is off %v", e)
 	}
 }
 

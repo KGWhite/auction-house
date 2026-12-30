@@ -101,6 +101,7 @@ SUPPLY_INTERVAL=1m
 | `DUNGEON_LOSSES_PER_DAY` / `DUNGEON_TIME_ZONE` | `3` / `Asia/Taipei` | 每天可以輸幾次，以及在哪個時區的午夜重新計算 |
 | `EXPEDITION_INTERVAL` / `EXPEDITION_MAX` | `2h` / `6` | 遠征（重打已通關樓層）每隔多久恢復一次，最多存幾次 |
 | `EXPEDITION_GOLD_BASE` / `EXPEDITION_GOLD_PER_FLOOR` | `50` / `15` | 遠征打贏的金幣 = 基本值 + 每層加給 × 樓層，首領不加倍 |
+| `SELL_PERCENT` | `25` | 賣出得標物品的價格，為起標價的百分比（0–99，`0` 為關閉） |
 | `TEST_PLAYER_IDS` | 無 | 測試模式：這些玩家 id 的地下城失敗與遠征次數不限，並可立刻結束只有他們出過價的拍賣（主機上用 `auction test-mode` 設定） |
 | `SESSION_TTL` | `720h` | 登入有效時間 |
 | `RATE_LIMIT_API` | `50` | 每個 IP 每秒的請求數，可短暫累積到 200 個（以下四項設為 0 即停用） |
@@ -184,7 +185,7 @@ make demo-race
 6. **即時更新只送已提交的狀態**：提交後以 LISTEN/NOTIFY 通知所有 server，由它們重讀資料並以 SSE 推送；漏掉通知時，定期重讀會補上。
 7. **隨時可對帳**：`make reconcile` 在一致的快照中檢查 11 組不變量（餘額＝帳本、無負餘額、金幣守恆、
    進行中拍賣的凍結金額、已結算拍賣的物品與扣款、
-   每筆凍結金幣都屬於某場領先中的出價、每次補給恰好入帳一次、經驗值＝得標花費、裝備只穿在奴隸的對應欄位、地下城每層與每次獲勝的遠征都只獎勵一次）。
+   每筆凍結金幣都屬於某場領先中的出價、每次補給恰好入帳一次、經驗值＝得標花費、裝備只穿在奴隸的對應欄位、地下城每層與每次獲勝的遠征都只獎勵一次、只有得標的物品能賣出且低於花費）。
 
 更多取捨見 [docs/decisions.md](docs/decisions.md)。
 
@@ -242,6 +243,7 @@ docs/             deploy.md（部署步驟）、decisions.md（設計決策）�
 | `GET /api/me/roster` | 自己的奴隸（`base` 為本身數值、`total` 為加上裝備的總和）與裝備（`slave_id` 為穿著它的奴隸） |
 | `PUT /api/me/equipment/{id}` | 為奴隸穿上裝備 `{"slave_id": 12}`，`null` 為卸下；回傳與 `roster` 相同的內容，重送不會改變結果 |
 | `DELETE /api/me/slaves/{id}/equipment` | 卸下一名奴隸的全部裝備；回傳與 `roster` 相同的內容，重送不會改變結果 |
+| `POST /api/me/items/{id}/sale` | 賣出裝備或奴隸，回傳 `{"gold": 146}`；重送會得到相同結果，不會重複付款。賣價在 `roster` 與 `inbox` 的 `sell_price`（不能賣時為 null） |
 | `GET /api/me/dungeon` | 地下城進度、下一層的敵人與獎勵、今天還能輸幾次、可出戰的奴隸；`expedition` 為遠征的剩餘次數、恢復時間與各層金幣 |
 | `POST /api/me/dungeon/fights` | 挑戰下一層 `{"floor": 7, "team": [12, 15, 9]}`（由前到後 1–3 名奴隸），標頭 `Idempotency-Key` 必填；回傳勝負、金幣與每一擊 |
 | `POST /api/me/dungeon/expeditions` | 遠征：再打一次已通關的樓層，請求與回傳格式同上；輸贏都用掉一次遠征，不影響樓層與當天的失敗次數 |
@@ -254,6 +256,7 @@ docs/             deploy.md（部署步驟）、decisions.md（設計決策）�
 `insufficient_gold` / `level_bracket_mismatch` / `idempotency_key_reused` 422、`auction_not_found` 404、缺少冪等鍵 400、未登入 401。
 登入與註冊錯誤：`invalid_credentials` 401、`too_many_attempts` 429、`name_taken` 409、`invalid_name` / `invalid_password` 400、`server_busy` 503；改密碼時目前密碼錯誤為 `wrong_password` 403。
 穿戴裝備錯誤：`item_not_found`、`slave_not_found` 404。
+賣出錯誤：`item_not_found` 404、`not_sellable`（免費的奴隸，或賣出已關閉）/ `item_worn`（奴隸正穿著）409。
 地下城錯誤：`invalid_team` 400、`slave_not_found` 404、`wrong_floor` / `no_tries_left` / `floor_not_beaten` / `no_expeditions_left` / `starter_taken` 409、`idempotency_key_reused` 422。
 限流：`rate_limited`、`too_many_registrations` 429，附 `Retry-After` 標頭（秒）。
 錯誤格式：`{"error": {"code": "bid_too_low", "message": "...", "min_next_bid": 1103}}`。

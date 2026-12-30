@@ -54,30 +54,33 @@ SELECT ib.id,
        t.attack,
        t.defense,
        t.agility,
-       a.current_price AS price_paid
+       a.current_price AS price_paid,
+       a.start_price
 FROM inbox ib
 LEFT JOIN items i ON i.id = ib.item_id
 LEFT JOIN item_templates t ON t.id = i.template_id
 LEFT JOIN auctions a ON a.id = ib.auction_id
-WHERE ib.user_id = $1
+WHERE ib.user_id = $1 AND i.owner_id = ib.user_id
 ORDER BY ib.id DESC
 `
 
 type ListInboxRow struct {
-	ID        int64
-	Message   string
-	CreatedAt time.Time
-	AuctionID *int64
-	ItemID    *int64
-	ItemLevel *int32
-	ItemName  *string
-	ItemType  *string
-	Attack    *int32
-	Defense   *int32
-	Agility   *int32
-	PricePaid *int64
+	ID         int64
+	Message    string
+	CreatedAt  time.Time
+	AuctionID  *int64
+	ItemID     *int64
+	ItemLevel  *int32
+	ItemName   *string
+	ItemType   *string
+	Attack     *int32
+	Defense    *int32
+	Agility    *int32
+	PricePaid  *int64
+	StartPrice *int64
 }
 
+// What the player has received and not sold.
 func (q *Queries) ListInbox(ctx context.Context, userID int64) ([]ListInboxRow, error) {
 	rows, err := q.db.Query(ctx, listInbox, userID)
 	if err != nil {
@@ -100,6 +103,7 @@ func (q *Queries) ListInbox(ctx context.Context, userID int64) ([]ListInboxRow, 
 			&i.Defense,
 			&i.Agility,
 			&i.PricePaid,
+			&i.StartPrice,
 		); err != nil {
 			return nil, err
 		}

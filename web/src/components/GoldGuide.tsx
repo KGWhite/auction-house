@@ -52,6 +52,10 @@ function Guide({ supply, onClose }: { supply: Me['supply']; onClose: () => void 
           <dt>遠征</dt>
           <dd>重複打已通關的樓層，樓層越高金幣越多。次數會隨時間恢復。</dd>
         </div>
+        <div>
+          <dt>賣出用不到的物品</dt>
+          <dd>裝備可以在「包裹」賣出，奴隸在「包裹」或「奴隸」頁都可以。賣價依起標價計算，會低於你得標的花費。</dd>
+        </div>
       </dl>
       <p className="mt-4 border-t border-[#dccdaf] pt-3 text-sm text-ink-soft">標下更好的奴隸和裝備，就能打更高的樓層。出價被超越時，凍結的金幣會全部退回。</p>
       <div className="mt-5 flex gap-3">

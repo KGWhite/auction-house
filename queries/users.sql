@@ -49,13 +49,14 @@ UPDATE users SET level = $2, level_xp = $3 WHERE id = $1;
 -- name: GetUserByName :one
 SELECT * FROM users WHERE lower(name) = lower(sqlc.arg(name)::text);
 
--- Players with their inbox size and the wait for the next supply, rounded up: 0
+-- Players with their inbox size (everything received is an item, and a sold one
+-- has no owner) and the wait for the next supply, rounded up: 0
 -- only when it is ready.
 -- name: ListPlayerStates :many
 SELECT sqlc.embed(users),
        GREATEST(0, CEIL(EXTRACT(EPOCH FROM
            supplied_at + sqlc.arg(interval_ms)::bigint * interval '1 millisecond' - now())))::bigint AS supply_wait_seconds,
-       (SELECT count(*) FROM inbox WHERE inbox.user_id = users.id) AS inbox_count
+       (SELECT count(*) FROM items WHERE items.owner_id = users.id) AS inbox_count
 FROM users
 WHERE id = ANY (sqlc.arg(ids)::bigint[]);
 

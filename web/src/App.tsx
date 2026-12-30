@@ -132,7 +132,7 @@ export default function App() {
 
   // Placeholder rows may still be another player's.
   const ownRows = auctionsQuery.isPlaceholderData ? undefined : auctionsQuery.data
-  const { notices, onChanges, dismiss } = useNotices(viewer?.id, viewerName, ownRows, inboxQuery.data, meQuery.data)
+  const { notices, onChanges, onSold, dismiss } = useNotices(viewer?.id, viewerName, ownRows, inboxQuery.data, meQuery.data)
 
   // The session ended (expired, or logged out in another tab): ask who we are,
   // which leads to the login page.
@@ -227,6 +227,7 @@ export default function App() {
               selectedId={slaveId}
               onSelect={setSlaveId}
               onShowAuctions={showAuctions}
+              onSold={onSold}
             />
           )}
           {view === 'dungeon' && (
@@ -240,7 +241,7 @@ export default function App() {
               onShowAuctions={showAuctions}
             />
           )}
-          {view === 'inbox' && <InboxPanel items={inboxQuery.data ?? []} roster={rosterQuery.data} onShowSlave={showSlave} />}
+          {view === 'inbox' && <InboxPanel key={`${viewer.id}:${viewer.impersonated}`} viewer={viewer} items={inboxQuery.data ?? []} roster={rosterQuery.data} onShowSlave={showSlave} onSold={onSold} />}
         </div>
       </main>
       <Notices

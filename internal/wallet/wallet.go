@@ -29,6 +29,7 @@ const (
 	RefSupply     = "supply"
 	RefDungeon    = "dungeon"
 	RefExpedition = "expedition"
+	RefSale       = "sale"
 )
 
 var (
@@ -65,6 +66,12 @@ func GrantDungeon(ctx context.Context, q *db.Queries, userID, amount, floor int6
 // GrantExpedition credits the reward for the player's count-th won expedition.
 func GrantExpedition(ctx context.Context, q *db.Queries, userID, amount, count int64) error {
 	return grant(ctx, q, userID, amount, RefExpedition, count)
+}
+
+// GrantSale credits what the player gets for selling an item. An item is sold at
+// most once, so its id is the reference.
+func GrantSale(ctx context.Context, q *db.Queries, userID, amount, itemID int64) error {
+	return grant(ctx, q, userID, amount, RefSale, itemID)
 }
 
 func grant(ctx context.Context, q *db.Queries, userID, amount int64, refType string, refID int64) error {
