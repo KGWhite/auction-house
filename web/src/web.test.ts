@@ -76,6 +76,13 @@ describe('api client', () => {
     expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: 'PUT', body: '{"slave_id":null}' })
   })
 
+  it('takes everything off one slave', async () => {
+    const fetchMock = stubFetch(200, { slaves: [], equipment: [] })
+    await api.takeOffAll(dev(3), 12)
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/me/slaves/12/equipment')
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: 'DELETE' })
+  })
+
   it('builds the auction list query', () => {
     expect(auctionsPath({ bracket: 2, type: 'ring', sort: 'price_asc' })).toBe('/api/auctions?bracket=2&type=ring&sort=price_asc')
     expect(auctionsPath({ bracket: 'all', type: '', sort: 'ending' })).toBe('/api/auctions?sort=ending')
