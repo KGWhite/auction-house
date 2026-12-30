@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, api, auctionsPath, newIdempotencyKey } from './api'
 import { formatWait, parseAmount, secondsAgo } from './format'
-import { viewFromHash } from './view'
+import { authModeFromPath, redirectFor, viewFromHash } from './view'
 import { bidAcceptedMessage, bidErrorMessage, bracketLabel, errorMessage } from './labels'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -65,6 +65,21 @@ describe('views', () => {
     expect(['', '#auctions', '#slaves', '#dungeon', '#inbox', '#nonsense', '#toString'].map(viewFromHash)).toEqual([
       'auctions', 'auctions', 'slaves', 'dungeon', 'inbox', 'auctions', 'auctions',
     ])
+  })
+  it('knows the pages in front of the game', () => {
+    expect(['/login', '/register', '/login/', '/', '/index.html', '/login/x'].map(authModeFromPath)).toEqual([
+      'login', 'register', 'login', null, null, null,
+    ])
+  })
+  it('sends visitors to the login page and players to the game, keeping the view', () => {
+    expect(redirectFor(false, '/', '#dungeon')).toBe('/login#dungeon')
+    expect(redirectFor(true, '/login', '#dungeon')).toBe('/#dungeon')
+    expect(redirectFor(true, '/register', '')).toBe('/')
+  })
+  it('leaves everybody who is in the right place alone', () => {
+    expect(redirectFor(false, '/login', '#dungeon')).toBeNull()
+    expect(redirectFor(false, '/register', '')).toBeNull()
+    expect(redirectFor(true, '/', '#slaves')).toBeNull()
   })
 })
 
