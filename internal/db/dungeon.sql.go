@@ -125,6 +125,20 @@ func (q *Queries) SaveDungeonLoss(ctx context.Context, arg SaveDungeonLossParams
 	return err
 }
 
+const saveDungeonTeam = `-- name: SaveDungeonTeam :exec
+UPDATE dungeon_progress SET team = $2 WHERE user_id = $1
+`
+
+type SaveDungeonTeamParams struct {
+	UserID int64
+	Team   []int64
+}
+
+func (q *Queries) SaveDungeonTeam(ctx context.Context, arg SaveDungeonTeamParams) error {
+	_, err := q.db.Exec(ctx, saveDungeonTeam, arg.UserID, arg.Team)
+	return err
+}
+
 const saveDungeonWin = `-- name: SaveDungeonWin :exec
 UPDATE dungeon_progress
 SET floor = $2, team = $3, last_key = $4, last_result = $5

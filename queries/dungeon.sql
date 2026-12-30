@@ -21,6 +21,9 @@ SELECT last_result FROM dungeon_progress WHERE user_id = $1 AND last_key = sqlc.
 -- name: EnterDungeon :exec
 INSERT INTO dungeon_progress (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING;
 
+-- name: SaveDungeonTeam :exec
+UPDATE dungeon_progress SET team = $2 WHERE user_id = $1;
+
 -- name: SaveDungeonWin :exec
 UPDATE dungeon_progress
 SET floor = $2, team = $3, last_key = $4, last_result = $5

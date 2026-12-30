@@ -1,11 +1,13 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api, isOutcomeUnknown } from '../api'
 import { REGIONS } from '../art'
-import { POSITIONS, expeditionTries, TEAM_SIZE, initialTeam, moveForward, toggleMember } from '../dungeon'
+import { useGearChange, useSaveTeam, useTeam } from '../changes'
+import { POSITIONS, TEAM_SIZE, expeditionTries, moveForward, parseChoice, toggleMember, type Choice } from '../dungeon'
 import { formatGold, formatWait } from '../format'
 import { KIND_RULES, errorMessage } from '../labels'
 import type { Dungeon, DungeonSlave, FightResult, Viewer } from '../types'
+import { restoreScroll } from '../view'
 import { BattleView } from './BattleView'
 import { ItemArt } from './ItemArt'
 import { MonsterArt } from './MonsterArt'
@@ -13,7 +15,31 @@ import { StatLine } from './StatLine'
 
 const FLOORS_PER_REGION = 10
 
-type Mode = 'climb' | 'expedition'
+type Mode = NonNullable<Choice['mode']>
+
+/** Remembers the tab and floor while the browser tab is open. */
+function useChoice(viewer: Viewer): [Choice, (change: Partial<Choice>) => void] {
+  const key = `dungeon-choice:${viewer.id}`
+  const [choice, setChoice] = useState(() => {
+    try {
+      return parseChoice(sessionStorage.getItem(key))
+    } catch {
+      return parseChoice(null) // storage may be blocked
+    }
+  })
+  return [
+    choice,
+    (change) => {
+      const next = { ...choice, ...change }
+      setChoice(next)
+      try {
+        sessionStorage.setItem(key, JSON.stringify(next))
+      } catch {
+        // Then it lasts until the player leaves this view.
+      }
+    },
+  ]
+}
 
 interface Props {
   viewer: Viewer
@@ -27,13 +53,14 @@ interface Props {
 export function DungeonPanel({ viewer, dungeon, secondsSinceUpdate, failed, onShowSlave, onShowAuctions }: Props) {
   const queryClient = useQueryClient()
   const key = ['dungeon', viewer]
-  // Until the player changes something, the team is the one of the last fight.
-  const [edited, setEdited] = useState<number[] | null>(null)
-  const team = (edited ?? (dungeon ? initialTeam(dungeon.team, dungeon.slaves) : [])).filter((id) => dungeon?.slaves.some((s) => s.id === id))
+  const { team = [], error: teamError } = useTeam(viewer, dungeon)
+  const saveTeam = useSaveTeam(viewer)
+  const changeTeam = (next: number[]) => saveTeam.mutate(next)
+  const gearChange = useGearChange(viewer)
+  useEffect(restoreScroll, [])
 
   // Climb to the next floor, or earn gold on one that is already beaten.
-  const [chosenMode, setMode] = useState<Mode | null>(null)
-  const [chosenFloor, setFloor] = useState<number | null>(null)
+  const [choice, choose] = useChoice(viewer)
 
   const fight = useMutation({
     mutationFn: ({ mode, floor, ids }: { mode: Mode; floor: number; ids: number[] }) =>
@@ -63,8 +90,8 @@ export function DungeonPanel({ viewer, dungeon, secondsSinceUpdate, failed, onSh
   const triesLeft = reset === 0 ? dungeon.tries_per_day : dungeon.tries_left
   const expedition = expeditionTries(dungeon.expedition, secondsSinceUpdate)
   const beaten = dungeon.expedition.gold.length
-  const mode = chosenMode ?? (next ? 'climb' : 'expedition')
-  const floor = mode === 'climb' ? (next?.number ?? null) : beaten > 0 ? (chosenFloor ?? beaten) : null
+  const mode = choice.mode ?? (next ? 'climb' : 'expedition')
+  const floor = mode === 'climb' ? (next?.number ?? null) : beaten > 0 ? Math.min(Math.max(choice.floor ?? beaten, 1), beaten) : null
   const blocked = dungeon.unlimited
     ? null
     : mode === 'climb'
@@ -112,7 +139,7 @@ export function DungeonPanel({ viewer, dungeon, secondsSinceUpdate, failed, onSh
               aria-pressed={m === mode}
               className={`cursor-pointer rounded-sm px-2 py-2 text-center ring-inset ${m === mode ? 'bg-[#f6dfae] ring-2 ring-gold-dark' : 'ring-1 ring-[#dccdaf] hover:bg-slab-dim'}`}
               onClick={() => {
-                setMode(m)
+                choose({ mode: m })
                 fight.reset() // its error was about the other kind of fight
               }}
             >
@@ -151,7 +178,7 @@ export function DungeonPanel({ viewer, dungeon, secondsSinceUpdate, failed, onSh
                 <div className="min-w-0 flex-1 space-y-2">
                   <label className="block">
                     <span className="text-sm font-medium">遠征樓層</span>
-                    <select className="field mt-1 block w-full max-w-xs px-3 py-2 text-base" value={floor} onChange={(e) => setFloor(Number(e.target.value))}>
+                    <select className="field mt-1 block w-full max-w-xs px-3 py-2 text-base" value={floor} onChange={(e) => choose({ floor: Number(e.target.value) })}>
                       {Array.from({ length: beaten }, (_, i) => beaten - i).map((n) => (
                         <option key={n} value={n}>
                           第 {n} 層，{REGIONS[Math.ceil(n / FLOORS_PER_REGION) - 1]}
@@ -231,7 +258,17 @@ export function DungeonPanel({ viewer, dungeon, secondsSinceUpdate, failed, onSh
           </p>
         ) : (
           <>
-            <Lineup team={team} slaves={dungeon.slaves} onChange={setEdited} onShowSlave={onShowSlave} />
+            {teamError && (
+              <p role="alert" className="px-4 pt-3 text-sm font-medium text-pompeii">
+                隊伍沒有存到，已改回上次存好的隊伍：{errorMessage(teamError)}
+              </p>
+            )}
+            {gearChange.error && (
+              <p role="alert" className="px-4 pt-3 text-sm font-medium text-pompeii">
+                剛才更換的裝備沒有存到：{errorMessage(gearChange.error)}
+              </p>
+            )}
+            <Lineup team={team} slaves={dungeon.slaves} onChange={changeTeam} onShowSlave={onShowSlave} />
             {floor !== null && (
               <div className="border-t border-[#dccdaf] px-4 py-4 text-center">
                 {error && (
@@ -240,13 +277,13 @@ export function DungeonPanel({ viewer, dungeon, secondsSinceUpdate, failed, onSh
                   </p>
                 )}
                 {blocked && <p className="mb-3 text-sm text-ink-soft">{blocked}</p>}
-                <button type="button" className="btn px-10 pt-3 pb-3.5 text-lg" disabled={team.length === 0 || fight.isPending || blocked !== null} onClick={send}>
-                  {fight.isPending ? '戰鬥中…' : mode === 'climb' ? `挑戰第 ${floor} 層` : `遠征第 ${floor} 層`}
+                <button type="button" className="btn px-10 pt-3 pb-3.5 text-lg" disabled={team.length === 0 || fight.isPending || gearChange.saving || blocked !== null} onClick={send}>
+                  {fight.isPending ? '戰鬥中…' : gearChange.saving ? '裝備儲存中…' : mode === 'climb' ? `挑戰第 ${floor} 層` : `遠征第 ${floor} 層`}
                 </button>
                 <p className="mt-2 text-xs text-ink-soft">{!dungeon.unlimited && (mode === 'climb' ? '輸了只會用掉一次機會，' : '輸贏都會用掉一次遠征，')}奴隸和裝備不會損失</p>
               </div>
             )}
-            <Bench team={team} slaves={dungeon.slaves} onToggle={(id) => setEdited(toggleMember(team, id))} />
+            <Bench team={team} slaves={dungeon.slaves} onToggle={(id) => changeTeam(toggleMember(team, id))} />
           </>
         )}
       </section>
@@ -334,9 +371,11 @@ function Lineup({ team, slaves, onChange, onShowSlave }: LineupProps) {
               <button type="button" className="btn-plain flex-1 py-1.5" aria-label={`${s.name}的裝備`} onClick={() => onShowSlave(s.id)}>
                 裝備
               </button>
-              <button type="button" className="btn-plain flex-1 py-1.5" aria-label={`${s.name}離隊`} onClick={() => onChange(toggleMember(team, s.id))}>
-                離隊
-              </button>
+              {team.length > 1 && (
+                <button type="button" className="btn-plain flex-1 py-1.5" aria-label={`${s.name}離隊`} onClick={() => onChange(toggleMember(team, s.id))}>
+                  離隊
+                </button>
+              )}
             </div>
           </li>
         )

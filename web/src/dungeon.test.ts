@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { expeditionTries, hpAfter, initialTeam, moveForward, toggleMember } from './dungeon'
+import { currentTeam, expeditionTries, hpAfter, moveForward, parseChoice, toggleMember } from './dungeon'
 import type { Combatant, DungeonSlave, FightResult, SlaveKind } from './types'
 
 const stats = { attack: 1, defense: 1, agility: 1 }
@@ -7,22 +7,28 @@ const slave = (id: number, kind: SlaveKind): DungeonSlave => ({ id, kind, name: 
 
 describe('team', () => {
   it('starts with the last team, without slaves that are not there', () => {
-    expect(initialTeam([3, 9, 1], [slave(1, 'blade'), slave(3, 'blade')])).toEqual([3, 1])
+    expect(currentTeam([3, 9, 1], [slave(1, 'blade'), slave(3, 'blade')])).toEqual([3, 1])
   })
   it('otherwise mixes the kinds and puts a guard in front', () => {
-    expect(initialTeam([], [slave(1, 'blade'), slave(2, 'blade'), slave(3, 'net'), slave(4, 'guard')])).toEqual([4, 3, 1])
-    expect(initialTeam([], [slave(1, 'blade'), slave(2, 'blade'), slave(3, 'guard')])).toEqual([3, 1, 2])
-    expect(initialTeam([], [])).toEqual([])
+    expect(currentTeam([], [slave(1, 'blade'), slave(2, 'blade'), slave(3, 'net'), slave(4, 'guard')])).toEqual([4, 3, 1])
+    expect(currentTeam([], [slave(1, 'blade'), slave(2, 'blade'), slave(3, 'guard')])).toEqual([3, 1, 2])
+    expect(currentTeam([], [])).toEqual([])
   })
   it('adds up to three slaves and removes them again', () => {
     expect(toggleMember([1, 2], 3)).toEqual([1, 2, 3])
     expect(toggleMember([1, 2, 3], 4)).toEqual([1, 2, 3])
     expect(toggleMember([1, 2, 3], 2)).toEqual([1, 3])
+    expect(toggleMember([1], 1)).toEqual([1])
   })
   it('moves a member forward', () => {
     expect(moveForward([1, 2, 3], 2)).toEqual([1, 3, 2])
     expect(moveForward([1, 2, 3], 0)).toEqual([1, 2, 3])
   })
+})
+
+it('reads the remembered tab and floor, whatever is stored', () => {
+  expect(parseChoice('{"mode":"expedition","floor":7}')).toEqual({ mode: 'expedition', floor: 7 })
+  for (const raw of [null, '', 'x', 'null', '{}', '{"mode":"x","floor":"7"}']) expect(parseChoice(raw)).toEqual({ mode: null, floor: null })
 })
 
 it('brings expeditions back while the page is open', () => {

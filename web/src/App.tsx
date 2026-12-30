@@ -4,6 +4,7 @@ import { ApiError, api } from './api'
 import { AuctionTable } from './components/AuctionTable'
 import { AuthPage } from './components/AuthPage'
 import { AuthPanel } from './components/AuthPanel'
+import { BackBar } from './components/BackBar'
 import { DevPicker } from './components/DevPicker'
 import { DungeonPanel } from './components/DungeonPanel'
 import { FilterBar } from './components/FilterBar'
@@ -17,7 +18,7 @@ import { secondsAgo } from './format'
 import { useLiveUpdates, withLatest } from './live'
 import { useNotices } from './notices'
 import { useNewVersion, useOnline } from './pwa'
-import { authModeFromPath, navigate, redirectFor, showView, usePath, useView } from './view'
+import { authModeFromPath, navigate, openFrom, redirectFor, showView, usePath, useView } from './view'
 import type { Filters, Session, User, Viewer } from './types'
 
 // Only while the event stream is down.
@@ -119,11 +120,15 @@ export default function App() {
   const dungeonQuery = useQuery({
     queryKey: ['dungeon', viewer],
     queryFn: () => api.dungeon(viewer!),
-    enabled: viewer !== null && view === 'dungeon',
+    enabled: viewer !== null && (view === 'dungeon' || view === 'slaves'), // the slaves' page shows who is in the team
   })
   const showSlave = (id: number) => {
     setSlaveId(id)
     showView('slaves')
+  }
+  const adjustSlave = (id: number) => {
+    setSlaveId(id)
+    openFrom('dungeon', 'slaves')
   }
   const showAuctions = (type: string) => {
     setFilters((f) => ({ ...f, type }))
@@ -218,11 +223,13 @@ export default function App() {
             <FilterBar filters={filters} ownBracket={meQuery.data?.level_bracket} live={live} secondsSinceUpdate={updatedAgo} onChange={setFilters} />
             <AuctionTable auctions={auctionsQuery.data ?? []} me={meQuery.data} viewer={viewer} roster={rosterQuery.data} slaveId={slaveId} onSelectSlave={setSlaveId} />
           </div>
+          {view === 'slaves' && <BackBar />}
           {view === 'slaves' && (
             <SlavesPanel
               key={`${viewer.id}:${viewer.impersonated}`}
               viewer={viewer}
               roster={rosterQuery.data}
+              dungeon={dungeonQuery.data}
               failed={rosterQuery.isError}
               selectedId={slaveId}
               onSelect={setSlaveId}
@@ -236,7 +243,7 @@ export default function App() {
               dungeon={dungeonQuery.data}
               secondsSinceUpdate={secondsAgo(dungeonQuery.dataUpdatedAt, now)}
               failed={dungeonQuery.isError}
-              onShowSlave={showSlave}
+              onShowSlave={adjustSlave}
               onShowAuctions={showAuctions}
             />
           )}

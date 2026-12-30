@@ -19,6 +19,8 @@ interface RequestOptions {
   viewer?: Viewer | null
   body?: unknown
   idempotencyKey?: string
+  /** Let the browser finish sending it when the page is closed or reloaded. */
+  keepalive?: boolean
 }
 
 async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
@@ -34,6 +36,7 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
     res = await fetch(path, {
       method: opts.method ?? 'GET',
       headers,
+      keepalive: opts.keepalive,
       body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
     })
     text = await res.text()
@@ -118,9 +121,9 @@ export const api = {
   roster: (viewer: Viewer) => request<Roster>('/api/me/roster', { viewer }),
   /** Puts an item on a slave, or takes it off with null. Returns everything as it is afterwards; safe to repeat. */
   wear: (viewer: Viewer, itemId: number, slaveId: number | null) =>
-    request<Roster>(`/api/me/equipment/${itemId}`, { method: 'PUT', viewer, body: { slave_id: slaveId } }),
+    request<Roster>(`/api/me/equipment/${itemId}`, { method: 'PUT', viewer, body: { slave_id: slaveId }, keepalive: true }),
   /** Takes everything off a slave; answers like wear. */
-  takeOffAll: (viewer: Viewer, slaveId: number) => request<Roster>(`/api/me/slaves/${slaveId}/equipment`, { method: 'DELETE', viewer }),
+  takeOffAll: (viewer: Viewer, slaveId: number) => request<Roster>(`/api/me/slaves/${slaveId}/equipment`, { method: 'DELETE', viewer, keepalive: true }),
   auctions: (viewer: Viewer | null, f: Filters) =>
     request<{ auctions: Auction[] }>(auctionsPath(f), { viewer }).then((r) => r.auctions),
   placeBid: (viewer: Viewer, auctionId: number, amount: number) =>
@@ -131,6 +134,8 @@ export const api = {
   settleNow: (viewer: Viewer, auctionId: number) => request<null>(`/api/auctions/${auctionId}/settle`, { method: 'POST', viewer }),
   dungeon: (viewer: Viewer) => request<Dungeon>('/api/me/dungeon', { viewer }),
   takeStarter: (viewer: Viewer) => request<Dungeon>('/api/me/dungeon/starter', { method: 'POST', viewer }),
+  /** Remembers the slaves, front to back, for the next fight; safe to repeat. */
+  saveTeam: (viewer: Viewer, team: number[]) => request<Dungeon>('/api/me/dungeon/team', { method: 'PUT', viewer, body: { team }, keepalive: true }),
   /** Sends the slaves, front to back, to the next floor. */
   fight: (viewer: Viewer, floor: number, team: number[]) =>
     once(`fight:${viewer.id}:${floor}:${team.join()}`, (idempotencyKey) =>
