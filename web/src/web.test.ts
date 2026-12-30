@@ -39,7 +39,7 @@ describe('error messages', () => {
     expect(errorMessage(new ApiError(409, 'already_top_bidder', 'x'))).toBe('你已經是最高出價者')
     expect(errorMessage(new ApiError(429, 'too_many_registrations', 'x'))).toContain('太多帳號')
     expect(errorMessage(new ApiError(410, 'auction_ended', 'x'))).toBe('拍賣已結束')
-    expect(errorMessage(new ApiError(422, 'insufficient_gold', 'x'))).toBe('可用金幣不足')
+    expect(errorMessage(new ApiError(422, 'insufficient_gold', 'x'))).toContain('可用金幣不足')
     expect(errorMessage(new ApiError(422, 'level_bracket_mismatch', 'x'))).toContain('等級區間')
     expect(errorMessage(new ApiError(404, 'auction_not_found', 'x'))).toBe('找不到這場拍賣')
     expect(errorMessage(new ApiError(0, 'network_error', 'x'))).toContain('網路')
@@ -56,7 +56,7 @@ describe('bid messages', () => {
   })
   it('invites a retry only when the outcome is unknown', () => {
     expect(bidErrorMessage(new ApiError(504, 'unknown_error', 'x'))).toContain('再試一次')
-    expect(bidErrorMessage(new ApiError(422, 'insufficient_gold', 'x'))).toBe('可用金幣不足')
+    expect(bidErrorMessage(new ApiError(422, 'insufficient_gold', 'x'))).toContain('可用金幣不足')
   })
 })
 
@@ -74,6 +74,13 @@ describe('api client', () => {
     await api.wear(dev(3), 9, null)
     expect(fetchMock.mock.calls[0][0]).toBe('/api/me/equipment/9')
     expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: 'PUT', body: '{"slave_id":null}' })
+  })
+
+  it('takes everything off one slave', async () => {
+    const fetchMock = stubFetch(200, { slaves: [], equipment: [] })
+    await api.takeOffAll(dev(3), 12)
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/me/slaves/12/equipment')
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: 'DELETE' })
   })
 
   it('builds the auction list query', () => {

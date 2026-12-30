@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { hpAfter, initialTeam, moveForward, toggleMember } from './dungeon'
+import { expeditionTries, hpAfter, initialTeam, moveForward, toggleMember } from './dungeon'
 import type { Combatant, DungeonSlave, FightResult, SlaveKind } from './types'
 
 const stats = { attack: 1, defense: 1, agility: 1 }
@@ -23,6 +23,14 @@ describe('team', () => {
     expect(moveForward([1, 2, 3], 2)).toEqual([1, 3, 2])
     expect(moveForward([1, 2, 3], 0)).toEqual([1, 2, 3])
   })
+})
+
+it('brings expeditions back while the page is open', () => {
+  const e = { tries: 1, max: 4, next_seconds: 50, interval_seconds: 100, gold: [65] }
+  expect([0, 49, 50, 149, 150, 250, 9999].map((s) => expeditionTries(e, s))).toEqual([
+    { tries: 1, wait: 50 }, { tries: 1, wait: 1 }, { tries: 2, wait: 100 }, { tries: 2, wait: 1 }, { tries: 3, wait: 100 }, { tries: 4, wait: 0 }, { tries: 4, wait: 0 },
+  ])
+  expect(expeditionTries({ ...e, tries: 4, next_seconds: 0 }, 500)).toEqual({ tries: 4, wait: 0 })
 })
 
 it('follows the hit points through a fight', () => {

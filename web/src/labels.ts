@@ -75,7 +75,7 @@ export function errorMessage(err: unknown): string {
     case 'auction_contested':
       return '有其他玩家出過價，不能提前結標'
     case 'insufficient_gold':
-      return '可用金幣不足'
+      return '可用金幣不足，點上方的「如何賺金幣」看看'
     case 'level_bracket_mismatch':
       return '你只能對自己等級區間的拍賣出價'
     case 'auction_not_found':
@@ -112,6 +112,10 @@ export function errorMessage(err: unknown): string {
       return '這一層已經打過了，請挑戰下一層'
     case 'no_tries_left':
       return '今天的失敗機會用完了，明天再來'
+    case 'floor_not_beaten':
+      return '要先通過這一層才能遠征'
+    case 'no_expeditions_left':
+      return '遠征次數用完了，請等它恢復'
     case 'starter_taken':
       return '你已經領過新手奴隸'
     case 'missing_idempotency_key':

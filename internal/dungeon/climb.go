@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"slices"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -29,6 +30,10 @@ var (
 	ErrNoTriesLeft = errors.New("dungeon: no tries left today")
 	// ErrKeyReused means the key belongs to a fight on another floor or with another team.
 	ErrKeyReused = errors.New("dungeon: idempotency key reused")
+	// ErrNotBeaten means an expedition to a floor the player has not beaten yet.
+	ErrNotBeaten = errors.New("dungeon: floor not beaten yet")
+	// ErrNoExpeditions means the player has to wait for the next expedition.
+	ErrNoExpeditions = errors.New("dungeon: no expeditions left")
 	// ErrStarterTaken means the player already got their free slave.
 	ErrStarterTaken = errors.New("dungeon: starter already taken")
 	// ErrUserNotFound is returned when the player does not exist.
@@ -41,12 +46,37 @@ type Rules struct {
 	GoldPerFloor int64
 	LossesPerDay int
 	TimeZone     string // days change at midnight here
-	Unlimited    bool   // for test players: losses are counted, but never use up the tries
+	Unlimited    bool   // for test players: neither losses nor expeditions use up tries
+
+	Expedition ExpeditionRules
+}
+
+// ExpeditionRules decide what fighting on a beaten floor again pays, and how often.
+type ExpeditionRules struct {
+	Interval     time.Duration // one try comes back this often
+	Max          int           // the most tries a player can have
+	GoldBase     int64
+	GoldPerFloor int64
+}
+
+// Reward is the gold for winning on the given floor again. A boss pays no
+// extra: that would make the last boss the only floor worth visiting.
+func (r ExpeditionRules) Reward(floor int) int64 { return r.GoldBase + r.GoldPerFloor*int64(floor) }
+
+// tries turns the time until a player has all tries into how many they have
+// now and when the next one comes back (0 when none is missing).
+func (r ExpeditionRules) tries(untilFull time.Duration) (left int, next time.Duration) {
+	if untilFull <= 0 {
+		return r.Max, 0
+	}
+	missing := min(int((untilFull+r.Interval-1)/r.Interval), r.Max)
+	return r.Max - missing, untilFull - time.Duration(missing-1)*r.Interval
 }
 
 // RulesFromConfig extracts the dungeon rules from the configuration.
 func RulesFromConfig(c config.Config) Rules {
-	return Rules{GoldBase: c.DungeonGoldBase, GoldPerFloor: c.DungeonGoldPerFloor, LossesPerDay: c.DungeonLossesPerDay, TimeZone: c.DungeonTimeZone}
+	return Rules{GoldBase: c.DungeonGoldBase, GoldPerFloor: c.DungeonGoldPerFloor, LossesPerDay: c.DungeonLossesPerDay, TimeZone: c.DungeonTimeZone,
+		Expedition: ExpeditionRules{Interval: c.ExpeditionInterval, Max: c.ExpeditionMax, GoldBase: c.ExpeditionGoldBase, GoldPerFloor: c.ExpeditionGoldPerFloor}}
 }
 
 // Reward is the gold for beating a floor for the first time.
@@ -72,6 +102,9 @@ type State struct {
 	StarterTaken bool
 	Team         []int64 // the last one, front to back
 	Slaves       []Slave
+
+	Expeditions    int           // how many can be started now
+	NextExpedition time.Duration // until one more; 0 when none is missing
 }
 
 // Load returns the player's state.
@@ -88,8 +121,10 @@ func Load(ctx context.Context, q *db.Queries, r Rules, userID int64) (State, err
 		Floor: int(row.Floor), TriesLeft: max(0, r.LossesPerDay-int(row.LossesToday)), ResetSeconds: row.ResetSeconds,
 		StarterTaken: row.StarterTaken, Team: row.Team,
 	}
+	st.Expeditions, st.NextExpedition = r.Expedition.tries(time.Duration(row.ExpeditionFullMs) * time.Millisecond)
 	if r.Unlimited {
 		st.TriesLeft = r.LossesPerDay
+		st.Expeditions, st.NextExpedition = r.Expedition.Max, 0
 	}
 	for _, s := range roster.Slaves {
 		st.Slaves = append(st.Slaves, Slave{Slave: s, Kind: KindOf(s.Base)})
@@ -110,10 +145,11 @@ type Combatant struct {
 // Result is the full report of a fight. It is stored, so fields must stay
 // readable by later versions.
 type Result struct {
-	Floor    int         `json:"floor"`
-	Gold     int64       `json:"gold"` // received for a win
-	Team     []Combatant `json:"team"`
-	Monsters []Combatant `json:"monsters"`
+	Floor      int         `json:"floor"`
+	Expedition bool        `json:"expedition,omitempty"`
+	Gold       int64       `json:"gold"` // received for a win
+	Team       []Combatant `json:"team"`
+	Monsters   []Combatant `json:"monsters"`
 	Battle
 }
 
@@ -134,6 +170,17 @@ func (r Result) teamIDs() []int64 {
 // requests arrive, and no equipment changes during a fight. Nothing here waits
 // for an auction, so it cannot deadlock with bids and settlements.
 func Climb(ctx context.Context, pool *pgxpool.Pool, r Rules, userID int64, floor int, team []int64, key string) (Result, error) {
+	return enter(ctx, pool, r, userID, floor, team, key, false)
+}
+
+// Expedition sends the team to a floor the player has already beaten. Won or
+// lost it uses one try, and a win pays gold every time. It changes neither the
+// highest floor nor today's losses. Otherwise it works like Climb.
+func Expedition(ctx context.Context, pool *pgxpool.Pool, r Rules, userID int64, floor int, team []int64, key string) (Result, error) {
+	return enter(ctx, pool, r, userID, floor, team, key, true)
+}
+
+func enter(ctx context.Context, pool *pgxpool.Pool, r Rules, userID int64, floor int, team []int64, key string, expedition bool) (Result, error) {
 	if len(team) < 1 || len(team) > TeamSize {
 		return Result{}, ErrInvalidTeam
 	}
@@ -152,7 +199,7 @@ func Climb(ctx context.Context, pool *pgxpool.Pool, r Rules, userID int64, floor
 			if err := json.Unmarshal(stored, &res); err != nil {
 				return fmt.Errorf("read stored fight: %w", err)
 			}
-			if res.Floor != floor || !slices.Equal(res.teamIDs(), team) {
+			if res.Floor != floor || res.Expedition != expedition || !slices.Equal(res.teamIDs(), team) {
 				return ErrKeyReused
 			}
 			return nil
@@ -165,16 +212,23 @@ func Climb(ctx context.Context, pool *pgxpool.Pool, r Rules, userID int64, floor
 		if err != nil {
 			return err
 		}
-		if floor != st.Floor+1 || floor > Floors {
+		switch {
+		case expedition && (floor < 1 || floor > min(st.Floor, Floors)):
+			return ErrNotBeaten
+		case expedition && st.Expeditions == 0:
+			return ErrNoExpeditions
+		case !expedition && (floor != st.Floor+1 || floor > Floors):
 			return ErrWrongFloor
-		}
-		if st.TriesLeft == 0 {
+		case !expedition && st.TriesLeft == 0:
 			return ErrNoTriesLeft
 		}
 		if res, err = fight(FloorAt(floor), st.Slaves, team); err != nil {
 			return err
 		}
-		if res.Won {
+		res.Expedition = expedition
+		if res.Won && expedition {
+			res.Gold = r.Expedition.Reward(floor)
+		} else if res.Won {
 			res.Gold = r.Reward(FloorAt(floor))
 		}
 		return save(ctx, q, r, userID, res, key)
@@ -211,6 +265,22 @@ func save(ctx context.Context, q *db.Queries, r Rules, userID int64, res Result,
 	}
 	if err := q.EnterDungeon(ctx, userID); err != nil {
 		return fmt.Errorf("enter dungeon: %w", err)
+	}
+	if res.Expedition {
+		cost := r.Expedition.Interval
+		if r.Unlimited {
+			cost = 0
+		}
+		count, err := q.SaveExpedition(ctx, db.SaveExpeditionParams{
+			UserID: userID, IntervalMs: cost.Milliseconds(), Won: res.Won, Team: res.teamIDs(), LastKey: &key, LastResult: report,
+		})
+		if err != nil {
+			return fmt.Errorf("save expedition: %w", err)
+		}
+		if !res.Won {
+			return nil
+		}
+		return wallet.GrantExpedition(ctx, q, userID, res.Gold, count)
 	}
 	if !res.Won {
 		err := q.SaveDungeonLoss(ctx, db.SaveDungeonLossParams{UserID: userID, TimeZone: r.TimeZone, Team: res.teamIDs(), LastKey: &key, LastResult: report})

@@ -2,16 +2,18 @@ import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api, isOutcomeUnknown } from '../api'
 import { REGIONS } from '../art'
-import { POSITIONS, TEAM_SIZE, initialTeam, moveForward, toggleMember } from '../dungeon'
+import { POSITIONS, expeditionTries, TEAM_SIZE, initialTeam, moveForward, toggleMember } from '../dungeon'
 import { formatGold, formatWait } from '../format'
 import { KIND_RULES, errorMessage } from '../labels'
-import type { Dungeon, DungeonSlave, Viewer } from '../types'
+import type { Dungeon, DungeonSlave, FightResult, Viewer } from '../types'
 import { BattleView } from './BattleView'
 import { ItemArt } from './ItemArt'
 import { MonsterArt } from './MonsterArt'
 import { StatLine } from './StatLine'
 
 const FLOORS_PER_REGION = 10
+
+type Mode = 'climb' | 'expedition'
 
 interface Props {
   viewer: Viewer
@@ -29,8 +31,13 @@ export function DungeonPanel({ viewer, dungeon, secondsSinceUpdate, failed, onSh
   const [edited, setEdited] = useState<number[] | null>(null)
   const team = (edited ?? (dungeon ? initialTeam(dungeon.team, dungeon.slaves) : [])).filter((id) => dungeon?.slaves.some((s) => s.id === id))
 
+  // Climb to the next floor, or earn gold on one that is already beaten.
+  const [chosenMode, setMode] = useState<Mode | null>(null)
+  const [chosenFloor, setFloor] = useState<number | null>(null)
+
   const fight = useMutation({
-    mutationFn: ({ floor, ids }: { floor: number; ids: number[] }) => api.fight(viewer, floor, ids),
+    mutationFn: ({ mode, floor, ids }: { mode: Mode; floor: number; ids: number[] }) =>
+      mode === 'climb' ? api.fight(viewer, floor, ids) : api.startExpedition(viewer, floor, ids),
     onSettled: () => queryClient.invalidateQueries({ queryKey: key }),
   })
   const starter = useMutation({
@@ -39,7 +46,7 @@ export function DungeonPanel({ viewer, dungeon, secondsSinceUpdate, failed, onSh
     onError: () => queryClient.invalidateQueries({ queryKey: key }),
   })
   // The last report stays while the next fight is requested.
-  const [battle, setBattle] = useState<{ id: number; result: Awaited<ReturnType<typeof api.fight>> } | null>(null)
+  const [battle, setBattle] = useState<{ id: number; result: FightResult } | null>(null)
 
   if (!dungeon) {
     return (
@@ -54,12 +61,24 @@ export function DungeonPanel({ viewer, dungeon, secondsSinceUpdate, failed, onSh
   const reset = Math.max(0, dungeon.reset_seconds - secondsSinceUpdate)
   // At midnight the tries are back; the server has the last word.
   const triesLeft = reset === 0 ? dungeon.tries_per_day : dungeon.tries_left
-  const blocked = triesLeft === 0 && !dungeon.unlimited ? `今天的失敗機會用完了，${formatWait(reset)}後恢復。可以先去加強裝備。` : null
+  const expedition = expeditionTries(dungeon.expedition, secondsSinceUpdate)
+  const beaten = dungeon.expedition.gold.length
+  const mode = chosenMode ?? (next ? 'climb' : 'expedition')
+  const floor = mode === 'climb' ? (next?.number ?? null) : beaten > 0 ? (chosenFloor ?? beaten) : null
+  const blocked = dungeon.unlimited
+    ? null
+    : mode === 'climb'
+      ? triesLeft === 0
+        ? `今天的失敗機會用完了，${formatWait(reset)}後恢復。可以先去加強裝備，或去遠征賺金幣。`
+        : null
+      : expedition.tries === 0
+        ? `遠征次數用完了，${formatWait(expedition.wait)}後恢復 1 次。`
+        : null
   const error = fight.isError ? (isOutcomeUnknown(fight.error) ? '無法確認戰鬥結果，請再按一次，不會重複計算' : errorMessage(fight.error)) : null
   const send = () => {
-    if (!next) return
+    if (floor === null) return
     fight.mutate(
-      { floor: next.number, ids: team },
+      { mode, floor, ids: team },
       { onSuccess: (result) => setBattle((b) => ({ id: (b?.id ?? 0) + 1, result })) },
     )
   }
@@ -70,9 +89,9 @@ export function DungeonPanel({ viewer, dungeon, secondsSinceUpdate, failed, onSh
         key={battle.id}
         result={battle.result}
         blocked={blocked}
-        nextFloor={next?.number ?? null}
+        again={floor === null ? null : mode === 'expedition' ? '再遠征一次' : battle.result.won ? `挑戰第 ${floor} 層` : '再試一次'}
         // Until the new state has arrived, `next` is still the floor just fought.
-        pending={fight.isPending || (battle.result.won && next?.number === battle.result.floor)}
+        pending={fight.isPending || (mode === 'climb' && battle.result.won && next?.number === battle.result.floor)}
         error={error}
         onFight={send}
         onClose={() => setBattle(null)}
@@ -83,19 +102,77 @@ export function DungeonPanel({ viewer, dungeon, secondsSinceUpdate, failed, onSh
   return (
     <div className="space-y-5">
       <section className="slab">
-        <Heading>
-          <span data-testid="tries">
-            {dungeon.unlimited ? (
-              '測試模式：失敗次數不限'
-            ) : (
-              <>
-                今日還可失敗 <strong className="text-gold tabular-nums">{triesLeft}</strong> / {dungeon.tries_per_day} 次
-              </>
-            )}
-          </span>
-        </Heading>
+        <Heading />
         <Progress dungeon={dungeon} />
-        {next ? (
+        <div role="group" aria-label="選擇戰鬥" className="grid grid-cols-2 gap-2 border-b border-[#dccdaf] p-3 sm:px-4">
+          {(['climb', 'expedition'] as const).map((m) => (
+            <button
+              key={m}
+              type="button"
+              aria-pressed={m === mode}
+              className={`cursor-pointer rounded-sm px-2 py-2 text-center ring-inset ${m === mode ? 'bg-[#f6dfae] ring-2 ring-gold-dark' : 'ring-1 ring-[#dccdaf] hover:bg-slab-dim'}`}
+              onClick={() => {
+                setMode(m)
+                fight.reset() // its error was about the other kind of fight
+              }}
+            >
+              <span className="block font-bold">{m === 'climb' ? '挑戰新樓層' : '遠征賺金幣'}</span>
+              {m === 'climb' ? (
+                <span className="block text-xs text-ink-soft" data-testid="tries">
+                  {dungeon.unlimited ? (
+                    '測試模式：次數不限'
+                  ) : (
+                    <>
+                      今日還可失敗 <strong className="text-ink tabular-nums">{triesLeft}</strong> / {dungeon.tries_per_day} 次
+                    </>
+                  )}
+                </span>
+              ) : (
+                <span className="block text-xs text-ink-soft" data-testid="expeditions">
+                  {dungeon.unlimited ? (
+                    '測試模式：次數不限'
+                  ) : (
+                    <>
+                      還可出發 <strong className="text-ink tabular-nums">{expedition.tries}</strong> / {dungeon.expedition.max} 次
+                    </>
+                  )}
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
+        {mode === 'expedition' ? (
+          <div className="p-4 sm:p-6" data-testid="expedition">
+            {floor === null ? (
+              <p className="py-4 text-center text-ink-soft">先通過第 1 層，之後就能反覆遠征賺金幣。</p>
+            ) : (
+              <div className="flex items-center gap-4">
+                <MonsterArt art={`${Math.ceil(floor / FLOORS_PER_REGION)}${floor % FLOORS_PER_REGION === 0 ? '-boss' : ''}`} className="h-28 w-24" />
+                <div className="min-w-0 flex-1 space-y-2">
+                  <label className="block">
+                    <span className="text-sm font-medium">遠征樓層</span>
+                    <select className="field mt-1 block w-full max-w-xs px-3 py-2 text-base" value={floor} onChange={(e) => setFloor(Number(e.target.value))}>
+                      {Array.from({ length: beaten }, (_, i) => beaten - i).map((n) => (
+                        <option key={n} value={n}>
+                          第 {n} 層，{REGIONS[Math.ceil(n / FLOORS_PER_REGION) - 1]}
+                          {n % FLOORS_PER_REGION === 0 && '首領'}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <p>
+                    打贏獲得 <strong className="tabular-nums">{formatGold(dungeon.expedition.gold[floor - 1])}</strong> 金幣
+                  </p>
+                </div>
+              </div>
+            )}
+            <p className="mt-4 text-sm text-ink-soft">
+              可以重複打已通關的樓層，樓層越高金幣越多
+              {!dungeon.unlimited && `。每 ${formatWait(dungeon.expedition.interval_seconds)}恢復 1 次，最多存 ${dungeon.expedition.max} 次`}
+              {expedition.wait > 0 && `；${formatWait(expedition.wait)}後恢復下一次`}。
+            </p>
+          </div>
+        ) : next ? (
           <div className="p-4 sm:p-6" data-testid="next-floor">
             <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
               <h3 className="font-serif text-2xl">
@@ -155,7 +232,7 @@ export function DungeonPanel({ viewer, dungeon, secondsSinceUpdate, failed, onSh
         ) : (
           <>
             <Lineup team={team} slaves={dungeon.slaves} onChange={setEdited} onShowSlave={onShowSlave} />
-            {next && (
+            {floor !== null && (
               <div className="border-t border-[#dccdaf] px-4 py-4 text-center">
                 {error && (
                   <p role="alert" className="mb-3 text-sm font-medium text-pompeii">
@@ -164,9 +241,9 @@ export function DungeonPanel({ viewer, dungeon, secondsSinceUpdate, failed, onSh
                 )}
                 {blocked && <p className="mb-3 text-sm text-ink-soft">{blocked}</p>}
                 <button type="button" className="btn px-10 pt-3 pb-3.5 text-lg" disabled={team.length === 0 || fight.isPending || blocked !== null} onClick={send}>
-                  {fight.isPending ? '戰鬥中…' : `挑戰第 ${next.number} 層`}
+                  {fight.isPending ? '戰鬥中…' : mode === 'climb' ? `挑戰第 ${floor} 層` : `遠征第 ${floor} 層`}
                 </button>
-                <p className="mt-2 text-xs text-ink-soft">{dungeon.unlimited ? '輸了' : '輸了只會用掉一次機會，'}奴隸和裝備不會損失</p>
+                <p className="mt-2 text-xs text-ink-soft">{!dungeon.unlimited && (mode === 'climb' ? '輸了只會用掉一次機會，' : '輸贏都會用掉一次遠征，')}奴隸和裝備不會損失</p>
               </div>
             )}
             <Bench team={team} slaves={dungeon.slaves} onToggle={(id) => setEdited(toggleMember(team, id))} />

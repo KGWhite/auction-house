@@ -132,3 +132,39 @@ func TestDungeonHasNoLimitForTesters(t *testing.T) {
 		t.Errorf("player %v %v", d["unlimited"], d["tries_left"])
 	}
 }
+
+func TestExpeditionsHaveNoLimitForTesters(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	if _, err := item.SeedTemplates(ctx, db.New(h.pool)); err != nil {
+		t.Fatal(err)
+	}
+	tester := testutil.NewUser(t, h.pool, 1, 0)
+	h = newHarnessOn(t, h.pool, func(c *config.Config) { c.TestPlayers = []int64{tester} })
+	r := h.do("POST", "/api/me/dungeon/starter", tester, "")
+	slave := r.json()["slaves"].([]any)[0].(map[string]any)["id"].(float64)
+	body := fmt.Sprintf(`{"floor": 1, "team": [%.0f]}`, slave)
+	for i := 0; h.do("GET", "/api/me/dungeon", tester, "").json()["floor"] == 0.0; i++ {
+		if r := h.do("POST", "/api/me/dungeon/fights", tester, body, "Idempotency-Key", fmt.Sprint("climb", i)); r.status != 200 || i > 100 {
+			t.Fatalf("climb %d: %d %s", i, r.status, r.raw)
+		}
+	}
+	// Six are the most a player can have. Every win is paid.
+	want := h.do("GET", "/api/me", tester, "").json()["gold_available"].(float64)
+	for i := range 10 {
+		r := h.do("POST", "/api/me/dungeon/expeditions", tester, body, "Idempotency-Key", fmt.Sprint("exp", i))
+		if r.status != 200 {
+			t.Fatalf("expedition %d: %d %s", i, r.status, r.raw)
+		}
+		want += r.json()["gold"].(float64)
+	}
+	if got := h.do("GET", "/api/me", tester, "").json()["gold_available"]; got != want {
+		t.Errorf("gold %v, want %v", got, want)
+	}
+	// Nothing was charged, so that the tries are all there when test mode ends.
+	h = newHarnessOn(t, h.pool)
+	if e := h.do("GET", "/api/me/dungeon", tester, "").json()["expedition"].(map[string]any); e["tries"] != 6.0 || e["next_seconds"] != 0.0 {
+		t.Errorf("afterwards %v", e)
+	}
+	testutil.RequireInvariants(t, h.pool)
+}

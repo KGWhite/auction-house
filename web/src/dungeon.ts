@@ -1,4 +1,4 @@
-import type { DungeonSlave, FightResult, SlaveKind } from './types'
+import type { DungeonSlave, Expedition, FightResult, SlaveKind } from './types'
 
 export const TEAM_SIZE = 3
 export const POSITIONS = ['前排', '中排', '後排'] as const
@@ -29,6 +29,15 @@ export function moveForward(team: number[], index: number): number[] {
   const out = [...team]
   ;[out[index - 1], out[index]] = [out[index], out[index - 1]]
   return out
+}
+
+/** The expeditions that can be started some seconds after the server answered, and the wait for one more (0 when none is missing). */
+export function expeditionTries(e: Expedition, elapsed: number): { tries: number; wait: number } {
+  if (e.tries >= e.max) return { tries: e.max, wait: 0 }
+  if (elapsed < e.next_seconds) return { tries: e.tries, wait: e.next_seconds - elapsed }
+  const since = elapsed - e.next_seconds
+  const tries = e.tries + 1 + Math.floor(since / e.interval_seconds)
+  return tries >= e.max ? { tries: e.max, wait: 0 } : { tries, wait: e.interval_seconds - (since % e.interval_seconds) }
 }
 
 /** What every fighter has left after the first `shown` strikes. */

@@ -3,7 +3,9 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api, ApiError } from '../api'
 import { formatGold, parseAmount } from '../format'
 import { TIME_BAND_LABELS, TIME_BAND_STYLES, bidAcceptedMessage, bidErrorMessage, bracketLabel, errorMessage, itemTypeLabel } from '../labels'
-import type { Auction, Me, Viewer } from '../types'
+import { pickSlave } from '../compare'
+import type { Auction, Item, Me, Roster, Slave, Viewer } from '../types'
+import { CompareDialog, CompareLine, ComparePicker } from './Compare'
 import { ItemArt } from './ItemArt'
 import { StatLine } from './StatLine'
 
@@ -11,11 +13,20 @@ interface TableProps {
   auctions: Auction[]
   me: Me | undefined
   viewer: Viewer | null
+  /** What the player owns, to compare auctions with. */
+  roster: Roster | undefined
+  slaveId: number | null
+  onSelectSlave: (id: number) => void
 }
 
-export function AuctionTable({ auctions, me, viewer }: TableProps) {
+export function AuctionTable({ auctions, me, viewer, roster, slaveId, onSelectSlave }: TableProps) {
+  // The item itself: the dialog stays open when the auction ends and leaves the list.
+  const [comparing, setComparing] = useState<Item | null>(null)
+  const slave = pickSlave(roster, slaveId)
   return (
     <div className="slab overflow-x-auto">
+      {roster && slave && roster.slaves.length > 1 && <ComparePicker slaves={roster.slaves} selected={slave} onSelect={onSelectSlave} />}
+      {roster && comparing && <CompareDialog item={comparing} roster={roster} onClose={() => setComparing(null)} />}
       {/* Too narrow for five columns below lg: each row becomes a card there. */}
       <table className="block w-full text-left text-sm lg:table">
         <thead className="hidden bg-wine text-sm text-[#ffe6ae] lg:table-header-group">
@@ -35,7 +46,7 @@ export function AuctionTable({ auctions, me, viewer }: TableProps) {
               </td>
             </tr>
           ) : (
-            auctions.map((a) => <AuctionRow key={a.id} auction={a} me={me} viewer={viewer} />)
+            auctions.map((a) => <AuctionRow key={a.id} auction={a} me={me} viewer={viewer} roster={roster} slave={slave} onCompare={() => setComparing(a.item)} />)
           )}
         </tbody>
       </table>
@@ -43,7 +54,16 @@ export function AuctionTable({ auctions, me, viewer }: TableProps) {
   )
 }
 
-function AuctionRow({ auction: a, me, viewer }: { auction: Auction; me: Me | undefined; viewer: Viewer | null }) {
+interface RowProps {
+  auction: Auction
+  me: Me | undefined
+  viewer: Viewer | null
+  roster: Roster | undefined
+  slave: Slave | undefined
+  onCompare: () => void
+}
+
+function AuctionRow({ auction: a, me, viewer, roster, slave, onCompare }: RowProps) {
   return (
     <tr
       className={`grid grid-cols-[1fr_auto] gap-x-4 gap-y-3 p-4 align-middle lg:table-row ${
@@ -60,6 +80,7 @@ function AuctionRow({ auction: a, me, viewer }: { auction: Auction; me: Me | und
               {itemTypeLabel(a.item.type)} · {a.item.level} 級
             </div>
             <StatLine stats={a.item.stats} />
+            {roster && slave && <CompareLine item={a.item} slave={slave} roster={roster} onOpen={onCompare} />}
           </div>
         </div>
       </td>

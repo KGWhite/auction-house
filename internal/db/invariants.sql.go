@@ -263,6 +263,50 @@ func (q *Queries) InvDungeonMismatches(ctx context.Context) ([]InvDungeonMismatc
 	return items, nil
 }
 
+const invExpeditionMismatches = `-- name: InvExpeditionMismatches :many
+SELECT u.id AS user_id,
+       COALESCE(p.expedition_count, 0)::bigint AS expedition_count,
+       COALESCE(l.cnt, 0)::bigint              AS ledger_count
+FROM users u
+LEFT JOIN dungeon_progress p ON p.user_id = u.id
+LEFT JOIN (
+    SELECT user_id, count(*) AS cnt, MIN(ref_id) AS first_ref, MAX(ref_id) AS last_ref
+    FROM gold_ledger
+    WHERE entry_type = 'grant' AND ref_type = 'expedition'
+    GROUP BY user_id
+) l ON l.user_id = u.id
+WHERE COALESCE(p.expedition_count, 0) <> COALESCE(l.cnt, 0)
+   OR (l.cnt > 0 AND (l.first_ref <> 1 OR l.last_ref <> p.expedition_count))
+ORDER BY u.id
+`
+
+type InvExpeditionMismatchesRow struct {
+	UserID          int64
+	ExpeditionCount int64
+	LedgerCount     int64
+}
+
+// Invariant (k): the expedition ledger entries of a player are numbered 1..expedition_count.
+func (q *Queries) InvExpeditionMismatches(ctx context.Context) ([]InvExpeditionMismatchesRow, error) {
+	rows, err := q.db.Query(ctx, invExpeditionMismatches)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []InvExpeditionMismatchesRow
+	for rows.Next() {
+		var i InvExpeditionMismatchesRow
+		if err := rows.Scan(&i.UserID, &i.ExpeditionCount, &i.LedgerCount); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const invNegativeBalances = `-- name: InvNegativeBalances :many
 SELECT id AS user_id, gold_available, gold_frozen
 FROM users

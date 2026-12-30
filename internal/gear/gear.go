@@ -124,6 +124,32 @@ func Wear(ctx context.Context, pool *pgxpool.Pool, userID, itemID int64, slaveID
 	return r, nil
 }
 
+// TakeOffAll takes everything off one slave and returns the resulting roster.
+// Like Wear it locks the player's row first, and repeating it changes nothing.
+func TakeOffAll(ctx context.Context, pool *pgxpool.Pool, userID, slaveID int64) (Roster, error) {
+	var r Roster
+	err := db.InTx(ctx, pool, func(q *db.Queries) error {
+		if err := wallet.LockUsers(ctx, q, userID); err != nil {
+			return err
+		}
+		if typ, err := ownedType(ctx, q, userID, slaveID); err != nil {
+			return err
+		} else if typ != TypeSlave {
+			return ErrSlaveNotFound
+		}
+		if err := q.ClearSlave(ctx, slaveID); err != nil {
+			return fmt.Errorf("clear slave: %w", err)
+		}
+		var err error
+		r, err = Load(ctx, q, userID)
+		return err
+	})
+	if err != nil {
+		return Roster{}, err
+	}
+	return r, nil
+}
+
 // ownedType returns the type of an item, or "" unless the player owns it.
 func ownedType(ctx context.Context, q *db.Queries, userID, itemID int64) (string, error) {
 	typ, err := q.GetOwnedItemType(ctx, db.GetOwnedItemTypeParams{ItemID: itemID, OwnerID: userID})

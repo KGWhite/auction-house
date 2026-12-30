@@ -30,8 +30,9 @@ type meJSON struct {
 		Needed  *int64 `json:"needed"`  // for the next level; null at the last level
 	} `json:"xp"`
 	Supply struct {
-		Amount      int64 `json:"amount"`
-		WaitSeconds int64 `json:"wait_seconds"` // 0 when it can be claimed
+		Amount          int64 `json:"amount"`
+		WaitSeconds     int64 `json:"wait_seconds"` // 0 when it can be claimed
+		IntervalSeconds int64 `json:"interval_seconds"`
 	} `json:"supply"`
 }
 
@@ -74,6 +75,7 @@ func (s *Server) loadPlayers(ctx context.Context, ids []int64) ([]meJSON, error)
 		}
 		me.Supply.Amount = rules.Amount(int(u.Level))
 		me.Supply.WaitSeconds = row.SupplyWaitSeconds
+		me.Supply.IntervalSeconds = ceilSeconds(rules.Interval)
 		out = append(out, me)
 	}
 	return out, nil

@@ -1,10 +1,14 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"auctionhouse/internal/dungeon"
 	"auctionhouse/internal/gear"
@@ -17,11 +21,21 @@ type dungeonJSON struct {
 	Next             *floorJSON         `json:"next"` // null at the top
 	TriesLeft        int                `json:"tries_left"`
 	TriesPerDay      int                `json:"tries_per_day"`
-	Unlimited        bool               `json:"unlimited"` // a test player: losing uses up nothing
+	Unlimited        bool               `json:"unlimited"` // a test player: neither losses nor expeditions use up tries
 	ResetSeconds     int64              `json:"reset_seconds"`
 	StarterAvailable bool               `json:"starter_available"`
 	Team             []int64            `json:"team"` // the last one, front to back
 	Slaves           []dungeonSlaveJSON `json:"slaves"`
+	Expedition       expeditionJSON     `json:"expedition"`
+}
+
+// expeditionJSON is about fighting on beaten floors again.
+type expeditionJSON struct {
+	Tries           int     `json:"tries"` // that can be used now
+	Max             int     `json:"max"`
+	NextSeconds     int64   `json:"next_seconds"` // until one more; 0 when none is missing
+	IntervalSeconds int64   `json:"interval_seconds"`
+	Gold            []int64 `json:"gold"` // for a win on each beaten floor, from floor 1
 }
 
 type floorJSON struct {
@@ -54,6 +68,13 @@ func toDungeonJSON(st dungeon.State, rules dungeon.Rules) dungeonJSON {
 		Floor: st.Floor, Floors: dungeon.Floors, TriesLeft: st.TriesLeft, TriesPerDay: rules.LossesPerDay, Unlimited: rules.Unlimited, ResetSeconds: st.ResetSeconds,
 		StarterAvailable: !st.StarterTaken, Team: append([]int64{}, st.Team...), Slaves: make([]dungeonSlaveJSON, 0, len(st.Slaves)),
 	}
+	exp := rules.Expedition
+	out.Expedition = expeditionJSON{
+		Tries: st.Expeditions, Max: exp.Max, NextSeconds: ceilSeconds(st.NextExpedition), IntervalSeconds: ceilSeconds(exp.Interval), Gold: []int64{},
+	}
+	for n := 1; n <= min(st.Floor, dungeon.Floors); n++ {
+		out.Expedition.Gold = append(out.Expedition.Gold, exp.Reward(n))
+	}
 	if st.Floor < dungeon.Floors {
 		f := dungeon.FloorAt(st.Floor + 1)
 		out.Next = &floorJSON{Number: f.Number, Region: f.Region, Boss: f.Boss, Gold: rules.Reward(f)}
@@ -66,6 +87,8 @@ func toDungeonJSON(st dungeon.State, rules dungeon.Rules) dungeonJSON {
 	}
 	return out
 }
+
+func ceilSeconds(d time.Duration) int64 { return int64((d + time.Second - 1) / time.Second) }
 
 func (s *Server) dungeonRules(uid int64) dungeon.Rules {
 	rules := dungeon.RulesFromConfig(s.cfg)
@@ -93,7 +116,16 @@ func (s *Server) writeDungeon(w http.ResponseWriter, r *http.Request, uid int64)
 
 // fightFloor sends a team to the player's next floor and answers with the
 // whole course of the fight.
-func (s *Server) fightFloor(w http.ResponseWriter, r *http.Request) {
+func (s *Server) fightFloor(w http.ResponseWriter, r *http.Request) { s.fight(w, r, dungeon.Climb) }
+
+// startExpedition does the same on a floor that is already beaten.
+func (s *Server) startExpedition(w http.ResponseWriter, r *http.Request) {
+	s.fight(w, r, dungeon.Expedition)
+}
+
+type fightFunc func(ctx context.Context, pool *pgxpool.Pool, r dungeon.Rules, userID int64, floor int, team []int64, key string) (dungeon.Result, error)
+
+func (s *Server) fight(w http.ResponseWriter, r *http.Request, enter fightFunc) {
 	uid, ok := s.requireUser(w, r)
 	if !ok {
 		return
@@ -116,7 +148,7 @@ func (s *Server) fightFloor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	res, err := dungeon.Climb(r.Context(), s.pool, s.dungeonRules(uid), uid, req.Floor, req.Team, key)
+	res, err := enter(r.Context(), s.pool, s.dungeonRules(uid), uid, req.Floor, req.Team, key)
 	switch {
 	case errors.Is(err, dungeon.ErrInvalidTeam):
 		writeError(w, http.StatusBadRequest, "invalid_team", "a team is 1 to 3 different slaves")
@@ -126,6 +158,10 @@ func (s *Server) fightFloor(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "wrong_floor", "this is not your next floor")
 	case errors.Is(err, dungeon.ErrNoTriesLeft):
 		writeError(w, http.StatusConflict, "no_tries_left", "no tries left today")
+	case errors.Is(err, dungeon.ErrNotBeaten):
+		writeError(w, http.StatusConflict, "floor_not_beaten", "you have not beaten this floor yet")
+	case errors.Is(err, dungeon.ErrNoExpeditions):
+		writeError(w, http.StatusConflict, "no_expeditions_left", "no expeditions left for now")
 	case errors.Is(err, dungeon.ErrKeyReused):
 		writeError(w, http.StatusUnprocessableEntity, "idempotency_key_reused", "this Idempotency-Key was already used for a different fight")
 	case errors.Is(err, dungeon.ErrUserNotFound):

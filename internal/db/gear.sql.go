@@ -9,6 +9,15 @@ import (
 	"context"
 )
 
+const clearSlave = `-- name: ClearSlave :exec
+DELETE FROM slave_equipment WHERE slave_id = $1
+`
+
+func (q *Queries) ClearSlave(ctx context.Context, slaveID int64) error {
+	_, err := q.db.Exec(ctx, clearSlave, slaveID)
+	return err
+}
+
 const clearSlot = `-- name: ClearSlot :exec
 DELETE FROM slave_equipment WHERE slave_id = $1 AND slot = $2
 `

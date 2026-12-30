@@ -90,7 +90,7 @@ describe('level-up notices', () => {
     inbox_count: 0,
     tester: false,
     xp: { current: 0, needed },
-    supply: { amount: 500 + 100 * level, wait_seconds: 0 },
+    supply: { amount: 500 + 100 * level, wait_seconds: 0, interval_seconds: 14400 },
   })
   it('says nothing while the level stays the same', () => {
     expect(noticesFromLevel(me(7), me(7))).toEqual([])
