@@ -39,6 +39,18 @@ func (q *Queries) CountAuctionsByStatus(ctx context.Context) ([]CountAuctionsByS
 	return items, nil
 }
 
+const countOverdueAuctions = `-- name: CountOverdueAuctions :one
+SELECT count(*) FROM auctions WHERE status = 'active' AND end_at < now() - interval '1 minute'
+`
+
+// Auctions that the worker should have settled long ago, for GET /stats.
+func (q *Queries) CountOverdueAuctions(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, countOverdueAuctions)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createAuction = `-- name: CreateAuction :one
 INSERT INTO auctions (round_id, item_id, level_bracket, start_price, current_price, end_at)
 VALUES (
