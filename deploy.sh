@@ -437,6 +437,7 @@ go_back() {
     say "→ 保存目前的資料庫"
     LOST="開放玩家進入後的變動不在裡面，另存在上面的 before-rollback 備份。"
     if dump before-rollback; then say "  $DUMPED"; else old_db=keep; fi
+    forget_test_players
   fi
   git reset -q --hard "$OLD" || return 1
   tag_images previous latest || return 1
@@ -619,6 +620,7 @@ cmd_restore() {
   quiet "暫停遊戲" lock_players_out
   say "→ 備份目前的資料"
   if dump before-restore; then say "  $DUMPED"; else say "  無法備份，改為保留原資料庫。"; old_db=keep; fi
+  forget_test_players
   say "→ 還原 $(basename "$file")"
   load_dump "$file" "$old_db"
   # Going back over the last update would need its dump, which no longer fits.
@@ -633,12 +635,21 @@ cmd_restore() {
 
 # --------------------------------------------------------------- test mode
 
-set_test_players() { # set_test_players IDS: writes .env and restarts the server with it
+save_test_players() { # save_test_players IDS: writes .env
   if grep -q '^TEST_PLAYER_IDS=' .env; then
     sed -i "s/^TEST_PLAYER_IDS=.*/TEST_PLAYER_IDS=$1/" .env
   else
     printf '\n# sudo auction test-mode\nTEST_PLAYER_IDS=%s\n' "$1" >>.env
   fi
+}
+# Before another database is put in place: the ids belong to the current one.
+forget_test_players() {
+  [ -n "$(setting TEST_PLAYER_IDS)" ] || return 0
+  save_test_players ''
+  say "測試模式已關閉，需要時請在完成後重新開啟：sudo auction test-mode on 玩家名稱"
+}
+set_test_players() { # set_test_players IDS: writes .env and restarts the server with it
+  save_test_players "$1"
   docker compose up -d --no-build --no-deps --wait --wait-timeout 90 server
 }
 

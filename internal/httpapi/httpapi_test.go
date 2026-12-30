@@ -350,6 +350,9 @@ func TestBidBodyValidation(t *testing.T) {
 			t.Errorf("body %q: %d %s", body, r.status, r.raw)
 		}
 	}
+	if r := h.do("POST", path, u, `{"amount": 1000}`, "Idempotency-Key", "\xff"); r.status != 400 {
+		t.Errorf("key that is not UTF-8: %d %s", r.status, r.raw)
+	}
 	if r := h.do("POST", path, u, `{"amount": 1000}`, "Idempotency-Key", strings.Repeat("k", 201)); r.status != 400 {
 		t.Errorf("oversized key: %d %s", r.status, r.raw)
 	}
