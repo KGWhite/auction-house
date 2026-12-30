@@ -100,7 +100,7 @@ type State struct {
 	TriesLeft    int   // how many fights may still be lost today
 	ResetSeconds int64 // until all tries are back
 	StarterTaken bool
-	Team         []int64 // the last one, front to back
+	Team         []int64 // the one chosen last, front to back; may name slaves the player no longer has
 	Slaves       []Slave
 
 	Expeditions    int           // how many can be started now
@@ -180,14 +180,50 @@ func Expedition(ctx context.Context, pool *pgxpool.Pool, r Rules, userID int64, 
 	return enter(ctx, pool, r, userID, floor, team, key, true)
 }
 
-func enter(ctx context.Context, pool *pgxpool.Pool, r Rules, userID int64, floor int, team []int64, key string, expedition bool) (Result, error) {
+func checkTeam(team []int64) error {
 	if len(team) < 1 || len(team) > TeamSize {
-		return Result{}, ErrInvalidTeam
+		return ErrInvalidTeam
 	}
 	for i, id := range team {
 		if slices.Contains(team[:i], id) {
-			return Result{}, ErrInvalidTeam
+			return ErrInvalidTeam
 		}
+	}
+	return nil
+}
+
+// SaveTeam remembers the team, front to back, that the player wants to send
+// next. Repeating a call changes nothing. Every fight saves its team as well.
+func SaveTeam(ctx context.Context, pool *pgxpool.Pool, userID int64, team []int64) error {
+	if err := checkTeam(team); err != nil {
+		return err
+	}
+	return db.InTx(ctx, pool, func(q *db.Queries) error {
+		if err := wallet.LockUsers(ctx, q, userID); err != nil {
+			return err
+		}
+		roster, err := gear.Load(ctx, q, userID)
+		if err != nil {
+			return err
+		}
+		for _, id := range team {
+			if !slices.ContainsFunc(roster.Slaves, func(s gear.Slave) bool { return s.ID == id }) {
+				return ErrSlaveNotFound
+			}
+		}
+		if err := q.EnterDungeon(ctx, userID); err != nil {
+			return fmt.Errorf("enter dungeon: %w", err)
+		}
+		if err := q.SaveDungeonTeam(ctx, db.SaveDungeonTeamParams{UserID: userID, Team: team}); err != nil {
+			return fmt.Errorf("save team: %w", err)
+		}
+		return nil
+	})
+}
+
+func enter(ctx context.Context, pool *pgxpool.Pool, r Rules, userID int64, floor int, team []int64, key string, expedition bool) (Result, error) {
+	if err := checkTeam(team); err != nil {
+		return Result{}, err
 	}
 	var res Result
 	err := db.InTx(ctx, pool, func(q *db.Queries) error {

@@ -1,3 +1,4 @@
+import { POSITIONS } from '../dungeon'
 import { itemTypeLabel } from '../labels'
 import type { Roster, Slave } from '../types'
 import { Dialog } from './Dialog'
@@ -8,6 +9,7 @@ interface Props {
   slot: string
   slave: Slave
   roster: Roster
+  team: number[] | undefined
   pending: boolean
   error: string | null
   onWear: (itemId: number, slaveId: number | null) => void
@@ -16,7 +18,7 @@ interface Props {
 }
 
 /** Chooses what the slave wears in one slot. */
-export function EquipmentDialog({ slot, slave, roster, pending, error, onWear, onShowAuctions, onClose }: Props) {
+export function EquipmentDialog({ slot, slave, roster, team, pending, error, onWear, onShowAuctions, onClose }: Props) {
   const label = itemTypeLabel(slot)
   const all = roster.equipment.filter((e) => e.type === slot)
   const worn = all.find((e) => e.slave_id === slave.id)
@@ -24,8 +26,10 @@ export function EquipmentDialog({ slot, slave, roster, pending, error, onWear, o
   const rank = (id: number | null) => (id === slave.id ? 0 : id === null ? 1 : 2)
   const items = all.toSorted((a, b) => rank(a.slave_id) - rank(b.slave_id))
 
+  const describe = (s: Slave) => `${s.name}（${s.level} 級${team?.includes(s.id) ? `，隊伍${POSITIONS[team.indexOf(s.id)]}` : ''}）`
+
   return (
-    <Dialog title={label} subtitle={`${slave.name}（${slave.level} 級）`} onClose={onClose}>
+    <Dialog title={label} subtitle={describe(slave)} onClose={onClose}>
       {error && (
         <p role="alert" className="px-4 pt-3 text-sm font-medium text-pompeii">
           {error}
@@ -53,7 +57,7 @@ export function EquipmentDialog({ slot, slave, roster, pending, error, onWear, o
                   {e === worn ? <div className="text-xs font-bold text-laurel">穿戴中</div> : worn && <StatChange current={worn.stats} next={e.stats} />}
                   {other && (
                     <div className="text-xs text-ember">
-                      {other.name}（{other.level} 級）正在使用
+                      {describe(other)}正在使用
                     </div>
                   )}
                 </div>

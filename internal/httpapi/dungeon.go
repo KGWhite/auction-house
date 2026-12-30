@@ -24,7 +24,7 @@ type dungeonJSON struct {
 	Unlimited        bool               `json:"unlimited"` // a test player: neither losses nor expeditions use up tries
 	ResetSeconds     int64              `json:"reset_seconds"`
 	StarterAvailable bool               `json:"starter_available"`
-	Team             []int64            `json:"team"` // the last one, front to back
+	Team             []int64            `json:"team"` // the one chosen last, front to back; empty before the first
 	Slaves           []dungeonSlaveJSON `json:"slaves"`
 	Expedition       expeditionJSON     `json:"expedition"`
 }
@@ -173,6 +173,41 @@ func (s *Server) fight(w http.ResponseWriter, r *http.Request, enter fightFunc) 
 			s.pub.Publish(notify.Change{Users: []int64{uid}})
 		}
 		writeJSON(w, http.StatusOK, res)
+	}
+}
+
+// saveTeam remembers the team between visits, and answers with the whole state.
+// It says what the team should be, so it can be repeated without an Idempotency-Key.
+func (s *Server) saveTeam(w http.ResponseWriter, r *http.Request) {
+	uid, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		Team []int64 `json:"team"`
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10))
+	if err := dec.Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", `body must be {"team": [<slave id>, ...]}`)
+		return
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		writeError(w, http.StatusBadRequest, "invalid_request", "unexpected data after the JSON body")
+		return
+	}
+
+	err := dungeon.SaveTeam(r.Context(), s.pool, uid, req.Team)
+	switch {
+	case errors.Is(err, dungeon.ErrInvalidTeam):
+		writeError(w, http.StatusBadRequest, "invalid_team", "a team is 1 to 3 different slaves")
+	case errors.Is(err, dungeon.ErrSlaveNotFound):
+		writeError(w, http.StatusNotFound, "slave_not_found", "you do not own this slave")
+	case errors.Is(err, dungeon.ErrUserNotFound):
+		writeError(w, http.StatusUnauthorized, "unauthorized", "unknown player")
+	case err != nil:
+		s.internalError(w, err)
+	default:
+		s.writeDungeon(w, r, uid)
 	}
 }
 

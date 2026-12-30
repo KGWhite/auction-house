@@ -1,43 +1,30 @@
 import { useState, type ReactNode } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api'
+import { useChangeGear, useTeam } from '../changes'
 import { pickSlave } from '../compare'
+import { POSITIONS } from '../dungeon'
 import { formatGold } from '../format'
 import { ITEM_TYPES, STAT_KEYS, STAT_LABELS, errorMessage, itemTypeLabel } from '../labels'
-import type { Equipment, Roster, Slave, Viewer } from '../types'
+import type { Dungeon, Equipment, Roster, Slave, Viewer } from '../types'
 import { EquipmentDialog } from './EquipmentDialog'
 import { ItemArt } from './ItemArt'
 
 interface Props {
   viewer: Viewer
   roster: Roster | undefined
+  dungeon: Dungeon | undefined
   failed: boolean
   selectedId: number | null
   onSelect: (id: number) => void
   onShowAuctions: (type: string) => void
 }
 
-export function SlavesPanel({ viewer, roster, failed, selectedId, onSelect, onShowAuctions }: Props) {
-  const queryClient = useQueryClient()
+export function SlavesPanel({ viewer, roster, dungeon, failed, selectedId, onSelect, onShowAuctions }: Props) {
+  const { team } = useTeam(viewer, dungeon)
   const [slot, setSlot] = useState<string | null>(null)
-  const showResult = async (after: Roster) => {
-    const key = ['roster', viewer]
-    // A response still on its way may be older than this one.
-    await queryClient.cancelQueries({ queryKey: key })
-    queryClient.setQueryData(key, after)
-    setSlot(null)
-  }
-  const reload = () => queryClient.invalidateQueries({ queryKey: ['roster', viewer] })
-  const wear = useMutation({
-    mutationFn: ({ itemId, slaveId }: { itemId: number; slaveId: number | null }) => api.wear(viewer, itemId, slaveId),
-    onSuccess: showResult,
-    onError: reload,
-  })
-  const takeOffAll = useMutation({
-    mutationFn: (slaveId: number) => api.takeOffAll(viewer, slaveId),
-    onSuccess: showResult,
-    onError: reload,
-  })
+  const close = () => setSlot(null)
+  const wear = useChangeGear(viewer, ({ itemId, slaveId }: { itemId: number; slaveId: number | null }) => api.wear(viewer, itemId, slaveId), close)
+  const takeOffAll = useChangeGear(viewer, (slaveId: number) => api.takeOffAll(viewer, slaveId), close)
 
   const openSlot = (type: string) => {
     wear.reset() // forget the previous error
@@ -63,8 +50,13 @@ export function SlavesPanel({ viewer, roster, failed, selectedId, onSelect, onSh
         </div>
       ) : (
         <div className="lg:grid lg:grid-cols-[17rem_1fr]">
-          <SlaveList slaves={roster.slaves} selected={slave} onSelect={onSelect} />
-          <SlaveSheet slave={slave} equipment={roster.equipment} onOpen={openSlot}>
+          <SlaveList slaves={roster.slaves} team={team} selected={slave} onSelect={onSelect} />
+          <SlaveSheet slave={slave} team={team} equipment={roster.equipment} onOpen={openSlot}>
+            {wear.isError && !slot && (
+              <p role="alert" className="mt-4 text-center text-sm font-medium text-pompeii">
+                剛才更換的裝備沒有存到：{errorMessage(wear.error)}
+              </p>
+            )}
             <TakeOffAll
               key={slave.id}
               count={roster.equipment.filter((e) => e.slave_id === slave.id).length}
@@ -80,11 +72,12 @@ export function SlavesPanel({ viewer, roster, failed, selectedId, onSelect, onSh
           slot={slot}
           slave={slave}
           roster={roster}
+          team={team}
           pending={wear.isPending}
           error={wear.isError ? errorMessage(wear.error) : null}
           onWear={(itemId, slaveId) => wear.mutate({ itemId, slaveId })}
           onShowAuctions={onShowAuctions}
-          onClose={() => setSlot(null)}
+          onClose={close}
         />
       )}
     </section>
@@ -92,7 +85,7 @@ export function SlavesPanel({ viewer, roster, failed, selectedId, onSelect, onSh
 }
 
 /** A row to swipe through on phones, a column next to the sheet on wide screens. */
-function SlaveList({ slaves, selected, onSelect }: { slaves: Slave[]; selected: Slave; onSelect: (id: number) => void }) {
+function SlaveList({ slaves, team, selected, onSelect }: { slaves: Slave[]; team: number[] | undefined; selected: Slave; onSelect: (id: number) => void }) {
   return (
     <ul className="flex gap-2 overflow-x-auto border-b border-[#dccdaf] p-3 lg:max-h-[40rem] lg:flex-col lg:overflow-y-auto lg:border-r lg:border-b-0" data-testid="slave-list">
       {slaves.map((s) => (
@@ -108,7 +101,10 @@ function SlaveList({ slaves, selected, onSelect }: { slaves: Slave[]; selected: 
             <ItemArt item={{ name: s.name, type: 'slave' }} className="h-14 w-12" />
             <span>
               <span className="block font-serif leading-snug whitespace-nowrap">{s.name}</span>
-              <span className="block text-xs text-ink-soft">{s.level} 級</span>
+              <span className="block text-xs text-ink-soft">
+                {s.level} 級
+                {team?.includes(s.id) && <span className="ml-1.5 rounded-xs bg-pompeii px-1.5 py-0.5 text-white">隊伍{POSITIONS[team.indexOf(s.id)]}</span>}
+              </span>
             </span>
           </button>
         </li>
@@ -119,12 +115,13 @@ function SlaveList({ slaves, selected, onSelect }: { slaves: Slave[]; selected: 
 
 interface SheetProps {
   slave: Slave
+  team: number[] | undefined
   equipment: Equipment[]
   onOpen: (slot: string) => void
   children: ReactNode
 }
 
-function SlaveSheet({ slave, equipment, onOpen, children }: SheetProps) {
+function SlaveSheet({ slave, team, equipment, onOpen, children }: SheetProps) {
   const slots = (types: string[]) => (
     <div className="flex flex-col justify-between gap-3">
       {types.map((t) => (
@@ -143,6 +140,15 @@ function SlaveSheet({ slave, equipment, onOpen, children }: SheetProps) {
       <div className="text-center">
         <h3 className="font-serif text-2xl">{slave.name}</h3>
         <p className="text-sm text-ink-soft">{slave.level} 級奴隸</p>
+        {team && (
+          <p className="mt-1 text-sm" data-testid="team-status">
+            {team.includes(slave.id) ? (
+              <strong className="text-pompeii">出戰隊伍的{POSITIONS[team.indexOf(slave.id)]}，地下城和遠征都會上場</strong>
+            ) : (
+              <span className="text-ink-soft">不在出戰隊伍中</span>
+            )}
+          </p>
+        )}
       </div>
       <div className="mx-auto mt-4 grid max-w-lg grid-cols-[4.75rem_1fr_4.75rem] gap-3 sm:grid-cols-[6rem_1fr_6rem] sm:gap-5">
         {slots(ITEM_TYPES.slice(0, 4))}

@@ -2,6 +2,7 @@ package httpapi_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"reflect"
 	"testing"
@@ -107,4 +108,61 @@ func TestDungeon(t *testing.T) {
 		t.Fatalf("seventh expedition: %d %s", r.status, r.raw)
 	}
 	testutil.RequireInvariants(t, h.pool)
+}
+
+func TestDungeonTeam(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	if _, err := item.SeedTemplates(ctx, db.New(h.pool)); err != nil {
+		t.Fatal(err)
+	}
+	u, other := testutil.NewUser(t, h.pool, 1, 0), testutil.NewUser(t, h.pool, 1, 0)
+	own := func(owner int64, typ string) int64 {
+		var id int64
+		if err := h.pool.QueryRow(ctx, `INSERT INTO items (template_id, level, owner_id) SELECT id, 1, $1 FROM item_templates WHERE type = $2 ORDER BY id LIMIT 1 RETURNING id`, owner, typ).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	a, b, c, d := own(u, "slave"), own(u, "slave"), own(u, "slave"), own(u, "slave")
+	helmet, foreign := own(u, "helmet"), own(other, "slave")
+	const path = "/api/me/dungeon/team"
+	team := func(ids ...int64) string {
+		raw, _ := json.Marshal(map[string]any{"team": append([]int64{}, ids...)})
+		return string(raw)
+	}
+	saved := func() string { return fmt.Sprint(h.do("GET", "/api/me/dungeon", u, "").json()["team"]) }
+
+	if r := h.do("PUT", path, 0, team(a)); r.status != 401 {
+		t.Fatalf("anonymous: %d", r.status)
+	}
+	r := h.do("PUT", path, u, team(c, a, b))
+	want := fmt.Sprint([]any{float64(c), float64(a), float64(b)})
+	if r.status != 200 || fmt.Sprint(r.json()["team"]) != want || saved() != want {
+		t.Fatalf("save: %d %s, then %s", r.status, r.raw, saved())
+	}
+	for name, bad := range map[string]struct {
+		body, code string
+		status     int
+	}{
+		"empty":         {team(), "invalid_team", 400},
+		"missing":       {"{}", "invalid_team", 400},
+		"twice":         {team(a, a), "invalid_team", 400},
+		"four":          {team(a, b, c, d), "invalid_team", 400},
+		"not a slave":   {team(a, helmet), "slave_not_found", 404},
+		"not theirs":    {team(a, foreign), "slave_not_found", 404},
+		"not json":      {"x", "invalid_request", 400},
+		"trailing data": {team(a) + "x", "invalid_request", 400},
+	} {
+		if r := h.do("PUT", path, u, bad.body); r.status != bad.status || r.errorField("code") != bad.code {
+			t.Errorf("%s: %d %s", name, r.status, r.raw)
+		}
+	}
+	if saved() != want {
+		t.Errorf("a refused team changed the saved one to %s", saved())
+	}
+	// Choosing a team is not a visit that costs anything.
+	if s := h.do("GET", "/api/me/dungeon", u, "").json(); s["tries_left"] != 3.0 || s["starter_available"] != true || s["floor"] != 0.0 {
+		t.Errorf("state %v", s)
+	}
 }
