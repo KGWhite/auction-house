@@ -867,7 +867,7 @@ show_monitor() {
       printf "最近一次（%s）\n", v[1]
       printf "  在線：%s，未登入的訪客 %s\n", shown(v[3], " 人"), shown(v[4], " 人")
       printf "  請求：每分鐘 %s，其中錯誤 %s\n", shown(v[5], " 個"), shown(v[6], " 個")
-      printf "  出價：%s%s\n", shown(v[7], " 次"), v[7] > 0 ? "，95% 在 " v[8] " 毫秒內完成" : ""
+      printf "  出價：%s%s\n", shown(v[7], " 次"), (v[7] > 0 ? "，95% 在 " v[8] " 毫秒內完成" : "")
       printf "  主機：CPU %s，送出 %s，記憶體剩 %s，磁碟剩 %s\n", shown(v[10], "%"), shown(v[11], " Mbit/s"), shown(v[12], "%"), shown(v[13], "%")
       if (peak != "") printf "今天：最多 %d 人（%s），CPU 最高 %d%%，錯誤 %d／%d 個請求，網站異常 %d 分鐘\n", peak, at, cpu, errors, requests, down
     }' "$file"
