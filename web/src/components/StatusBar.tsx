@@ -27,7 +27,7 @@ export function StatusBar({ player, viewer, me, devMode, users, impersonatedId, 
   return (
     <header>
       <div className="arena flex h-28 items-center justify-center sm:h-44">
-        <h1 className="tabula px-5 py-1.5 text-2xl tracking-[0.12em] sm:px-8 sm:py-2 sm:text-4xl">競技場拍賣行</h1>
+        <h1 className="tabula px-5 py-1.5 text-2xl tracking-[0.12em] sm:px-8 sm:py-2 sm:text-4xl">競技場</h1>
       </div>
       <div className="meander" />
       <div className="on-dark bg-wine text-[#fdf0d8]">

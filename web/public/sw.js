@@ -12,7 +12,7 @@ const OFFLINE_PAGE = `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#2c0f1c">
-<title>沒有連線 - 競技場拍賣行</title>
+<title>沒有連線 - 競技場</title>
 <style>
   body { margin: 0; min-height: 100dvh; display: grid; place-items: center; background: #2c0f1c; color: #2c1712;
          font-family: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif; }
