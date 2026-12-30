@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import laurel from '../assets/laurel.svg'
 import standard from '../assets/standard.svg'
 import swords from '../assets/swords.svg'
@@ -17,12 +17,13 @@ const ICONS: Record<Notice['kind'], string> = { outbid: swords, won: laurel, lev
 
 interface Props {
   notices: Notice[]
+  children?: ReactNode // shown below the notices until the caller removes it
   onDismiss: (notice: Notice) => void
   onShowBracket: (bracket: number) => void
   onShowSlave: (id: number) => void
 }
 
-export function Notices({ notices, onDismiss, ...show }: Props) {
+export function Notices({ notices, children, onDismiss, ...show }: Props) {
   return (
     // Always rendered: screen readers only announce additions to a region they already know.
     <div
@@ -33,11 +34,12 @@ export function Notices({ notices, onDismiss, ...show }: Props) {
       {notices.map((n) => (
         <NoticeCard key={n.id} notice={n} onDismiss={onDismiss} {...show} />
       ))}
+      {children}
     </div>
   )
 }
 
-function NoticeCard({ notice, onDismiss, onShowBracket, onShowSlave }: { notice: Notice } & Omit<Props, 'notices'>) {
+function NoticeCard({ notice, onDismiss, onShowBracket, onShowSlave }: { notice: Notice } & Omit<Props, 'notices' | 'children'>) {
   useEffect(() => {
     const id = setTimeout(() => onDismiss(notice), SHOW_MS)
     return () => clearTimeout(id)

@@ -6,6 +6,7 @@ import { GoldGuide } from './GoldGuide'
 import { LevelProgress } from './LevelProgress'
 import { PasswordDialog } from './PasswordDialog'
 import { SupplyButton } from './SupplyButton'
+import { useInstall } from '../pwa'
 
 interface Props {
   entrance: boolean // nobody is logged in: leave room for the login form in front of the arena
@@ -22,6 +23,7 @@ interface Props {
 
 export function StatusBar({ entrance, player, viewer, me, devMode, users, impersonatedId, loggingOut, onImpersonate, onLogout }: Props) {
   const [changingPassword, setChangingPassword] = useState(false)
+  const install = useInstall()
   return (
     <header>
       <div
@@ -65,6 +67,11 @@ export function StatusBar({ entrance, player, viewer, me, devMode, users, impers
                 >
                   更改密碼
                 </button>
+                {install && (
+                  <button type="button" className="cursor-pointer text-gold underline-offset-4 hover:underline" onClick={install}>
+                    安裝遊戲
+                  </button>
+                )}
                 {changingPassword && <PasswordDialog playerName={player.name} onClose={() => setChangingPassword(false)} />}
                 <button
                   type="button"

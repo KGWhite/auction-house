@@ -188,6 +188,17 @@ sudo auction test-mode on 玩家名稱
 sudo auction test-mode off
 ```
 
+### 安裝成 App
+
+遊戲可以裝到手機主畫面或電腦桌面，用自己的視窗開啟。需要 HTTPS，主機上不用另外設定。
+
+- **Android（Chrome）**：登入後按名稱旁的「安裝遊戲」，或用瀏覽器選單的「安裝應用程式」／「加到主畫面」。
+- **Windows（Chrome、Edge）**：登入後按「安裝遊戲」，或按網址列右側的安裝圖示。
+- **iPhone、iPad（Safari）**：分享 →「加入主畫面」。
+
+`sudo auction update` 之後，玩家下次開啟就是新版；正開著遊戲的人會看到「遊戲有新版本」，不必重新安裝。
+App 綁定網域：換網域後要從新網域再裝一次，舊的可以移除。
+
 ## 7. 常見問題
 
 **「還沒有 HTTPS 憑證」**：遊戲已經啟動，只是 Let's Encrypt 還連不到主機。確認網域指向正確的 IP，且防火牆開放 80 與 443。修正後會自動重試，用 `sudo auction status` 查看，看原因則用：
