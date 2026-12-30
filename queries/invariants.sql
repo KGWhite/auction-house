@@ -78,8 +78,8 @@ FROM auctions
 WHERE status = 'active' AND top_bidder_id IS NULL AND current_price <> start_price
 ORDER BY id;
 
--- Invariant (e): a settled auction has the item owned by the top bidder and
--- exactly one spend ledger entry equal to the final price.
+-- Invariant (e): a settled auction has the item owned by the top bidder, or by
+-- nobody once they sold it, and exactly one spend ledger entry equal to the final price.
 -- name: InvSettledViolations :many
 SELECT a.id AS auction_id,
        a.top_bidder_id,
@@ -95,9 +95,11 @@ LEFT JOIN (
     WHERE entry_type = 'spend' AND ref_type = 'auction'
     GROUP BY ref_id
 ) s ON s.ref_id = a.id
+LEFT JOIN gold_ledger sale
+    ON sale.user_id = a.top_bidder_id AND sale.entry_type = 'grant' AND sale.ref_type = 'sale' AND sale.ref_id = a.item_id
 WHERE a.status = 'settled'
   AND (a.top_bidder_id IS NULL
-       OR i.owner_id IS DISTINCT FROM a.top_bidder_id
+       OR i.owner_id IS DISTINCT FROM CASE WHEN sale.id IS NULL THEN a.top_bidder_id END
        OR COALESCE(s.cnt, 0) <> 1
        OR COALESCE(s.total, 0) <> a.current_price)
 ORDER BY a.id;
@@ -221,3 +223,13 @@ LEFT JOIN (
 WHERE COALESCE(p.expedition_count, 0) <> COALESCE(l.cnt, 0)
    OR (l.cnt > 0 AND (l.first_ref <> 1 OR l.last_ref <> p.expedition_count))
 ORDER BY u.id;
+
+-- Invariant (l): only an item that the player won can have been sold, for less
+-- than they paid. Invariant (e) checks that it has left them.
+-- name: InvSaleViolations :many
+SELECT l.id AS ledger_id, l.user_id, l.ref_id AS item_id, l.delta_available AS gold
+FROM gold_ledger l
+LEFT JOIN auctions a ON a.item_id = l.ref_id AND a.status = 'settled' AND a.top_bidder_id = l.user_id
+WHERE l.ref_type = 'sale'
+  AND (l.entry_type <> 'grant' OR a.id IS NULL OR l.delta_available >= a.current_price)
+ORDER BY l.id;

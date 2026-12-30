@@ -5,12 +5,12 @@ import type { Item, Roster, Stats } from './types'
 const stats = (attack: number, defense = 0, agility = 0): Stats => ({ attack, defense, agility })
 const roster: Roster = {
   slaves: [
-    { id: 1, name: '重盾鬥士', level: 20, base: stats(50, 120, 50), total: stats(150, 120, 50) },
-    { id: 2, name: '見習劍鬥士', level: 1, base: stats(60, 30, 40), total: stats(60, 30, 40) },
+    { id: 1, name: '重盾鬥士', level: 20, base: stats(50, 120, 50), total: stats(150, 120, 50), sell_price: null },
+    { id: 2, name: '見習劍鬥士', level: 1, base: stats(60, 30, 40), total: stats(60, 30, 40), sell_price: null },
   ],
   equipment: [
-    { id: 10, name: '短劍', type: 'weapon', level: 9, stats: stats(80), slave_id: null },
-    { id: 11, name: '長劍', type: 'weapon', level: 15, stats: stats(100), slave_id: 1 },
+    { id: 10, name: '短劍', type: 'weapon', level: 9, stats: stats(80), slave_id: null, sell_price: null },
+    { id: 11, name: '長劍', type: 'weapon', level: 15, stats: stats(100), slave_id: 1, sell_price: null },
   ],
 }
 const sword: Item = { name: '戰斧', type: 'weapon', level: 18, stats: stats(130) }

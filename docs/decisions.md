@@ -93,7 +93,7 @@
 26. **拍賣列表與單場回應多一個 `has_bids`**（規格欄位清單已包含）。已結算／流標的拍賣不出現在列表，但仍可由 `GET /api/auctions/{id}` 取得。
 27. **錯誤碼**：`bid_too_low`、`already_top_bidder`、`auction_ended`、`insufficient_gold`、`level_bracket_mismatch`、
     `auction_not_found`、`missing_idempotency_key`、`idempotency_key_reused`、`invalid_request`、`unauthorized`、`invalid_credentials`、`too_many_attempts`、`name_taken`、
-    `invalid_name`、`invalid_password`、`server_busy`、`wrong_password`、`rate_limited`、`too_many_registrations`、`supply_not_ready`、`item_not_found`、`slave_not_found`、`cross_origin`、`not_found`、`internal_error`。
+    `invalid_name`、`invalid_password`、`server_busy`、`wrong_password`、`rate_limited`、`too_many_registrations`、`supply_not_ready`、`item_not_found`、`slave_not_found`、`not_sellable`、`item_worn`、`cross_origin`、`not_found`、`internal_error`。
     HTTP 方法不符的請求也回 JSON 格式的 404（沒有 405）。
 28. **帳本分頁**：以 `before_id`（keyset）分頁，`limit` 預設 50、最大 200；回應含 `next_before_id`（沒有下一頁時為 null）。
 
@@ -142,7 +142,7 @@
 
 ## 金幣來源
 
-44. **定期補給，不做物品賣回**：得標金額歸系統，所以金幣只出不進。賣回價必須低於起標價，否則可以套利，
+44. **定期補給，不做物品賣回**（之後已加入賣出，見第 141 項）：得標金額歸系統，所以金幣只出不進。賣回價必須低於起標價，否則可以套利，
     因此賣回只能退回一部分花費，花光金幣的玩家仍然沒有收入；定期補給才是真正的來源。
     賣回可以之後再加，讓物品多一個用途。
 45. **數值**：每 4 小時一次，金額 `500 + 100 × 等級`（`SUPPLY_*`）。1 級每次 600，約為 0–9 級區間 6 件物品的起標價，
@@ -381,3 +381,16 @@
 139. **換裝備後一併更新地下城**：原本只更新奴隸頁，網路慢時先回到地下城會一直看到舊的數值。裝備還在儲存時不能開打，以免用舊裝備上場。
      兩種儲存都可以安全重送，所以連線失敗時會自動再試兩次；仍然失敗就說明沒有存到，而不是默默變回去。
 140. **從地下城打開的奴隸頁有「返回地下城」**，等同瀏覽器的上一頁，不會多出一筆紀錄。選的分頁和樓層記在 `sessionStorage`，捲動位置記在瀏覽紀錄。
+
+## 賣出物品
+
+141. **賣給系統，不是賣給其他玩家**：玩家之間買賣會讓分身的金幣和物品流到主帳號，第 48 項的前提就不成立。
+142. **賣價是起標價的 25%**（`SELL_PERCENT`），不是得標價：否則搶標多付的錢也能拿回一部分。得標價不會低於起標價，所以買了再賣一定虧，不能套利；設定也不接受 100 以上。
+     賣得的金幣再拿去得標會變成經驗。推算升到 59 級：只有補給與地下城首通約 36 天，加上遠征約 24 天，再加上賣出約 17 天。
+     這是上限（每件都以起標價得標、全部賣掉、遠征每次都打贏），沒有實際玩家資料。
+143. **只有得標過的物品能賣**：新手奴隸沒有拍賣紀錄，所以沒有賣價。大量註冊或重複領取因此沒有好處，而且玩家賣掉其他所有奴隸後，仍有他或還能領他，不會無法再戰鬥。
+144. **奴隸穿著的裝備要先卸下才能賣**，避免誤賣正在用的裝備。奴隸可以直接賣，身上的裝備會卸下留給玩家；他在出戰隊伍中、或是唯一的奴隸時，確認視窗會說明，但不禁止。
+     存著的隊伍不必改寫：讀取時本來就略過已經不在的奴隸，全隊都賣掉時則自動選其他奴隸。
+145. **帳本就是賣出紀錄**：`('sale', 物品 id)` 的唯一鍵保證一件物品只付一次錢，不需要新的資料表或遷移。賣出後物品沒有擁有者，不會再出現；重送時從帳本回傳當初的金額，所以不需要冪等鍵。
+     和穿戴、戰鬥共用玩家列的鎖。`make reconcile` 會核對：已結算拍賣的物品屬於得標者、或已由他賣出（不變量 e），以及只有得標者賣過、且低於花費（不變量 l）。
+146. **包裹只列出還擁有的物品**，數量也以此計算，所以賣出後其他分頁會因數量改變而更新。

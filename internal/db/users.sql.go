@@ -156,7 +156,7 @@ const listPlayerStates = `-- name: ListPlayerStates :many
 SELECT users.id, users.name, users.level, users.gold_available, users.gold_frozen, users.supply_count, users.supplied_at, users.xp, users.level_xp,
        GREATEST(0, CEIL(EXTRACT(EPOCH FROM
            supplied_at + $1::bigint * interval '1 millisecond' - now())))::bigint AS supply_wait_seconds,
-       (SELECT count(*) FROM inbox WHERE inbox.user_id = users.id) AS inbox_count
+       (SELECT count(*) FROM items WHERE items.owner_id = users.id) AS inbox_count
 FROM users
 WHERE id = ANY ($2::bigint[])
 `
@@ -172,7 +172,8 @@ type ListPlayerStatesRow struct {
 	InboxCount        int64
 }
 
-// Players with their inbox size and the wait for the next supply, rounded up: 0
+// Players with their inbox size (everything received is an item, and a sold one
+// has no owner) and the wait for the next supply, rounded up: 0
 // only when it is ready.
 func (q *Queries) ListPlayerStates(ctx context.Context, arg ListPlayerStatesParams) ([]ListPlayerStatesRow, error) {
 	rows, err := q.db.Query(ctx, listPlayerStates, arg.IntervalMs, arg.Ids)

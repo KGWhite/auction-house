@@ -68,6 +68,10 @@ type Config struct {
 	ExpeditionGoldBase     int64
 	ExpeditionGoldPerFloor int64
 
+	// SellPercent of an item's start price is what a player gets for selling it
+	// back; 0 turns selling off. It must stay below 100, or buying to sell pays.
+	SellPercent int64
+
 	// TestPlayers are the ids of accounts that may try the game out faster, on a
 	// public server too: no limit on dungeon losses or expeditions, and ending an auction at once
 	// when nobody outside this list has bid on it. Empty by default. They are ids
@@ -123,6 +127,7 @@ func Default() Config {
 		ExpeditionMax:          6,
 		ExpeditionGoldBase:     50,
 		ExpeditionGoldPerFloor: 15,
+		SellPercent:            25,
 		RateLimitAPI:           50,
 		RateLimitAuth:          30,
 		RateLimitRegister:      5,
@@ -211,6 +216,7 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 	integer("EXPEDITION_MAX", &c.ExpeditionMax)
 	i64("EXPEDITION_GOLD_BASE", &c.ExpeditionGoldBase)
 	i64("EXPEDITION_GOLD_PER_FLOOR", &c.ExpeditionGoldPerFloor)
+	i64("SELL_PERCENT", &c.SellPercent)
 	list := func(key string) []string {
 		return strings.FieldsFunc(getenv(key), func(r rune) bool { return r == ',' || r == ' ' })
 	}
@@ -267,6 +273,8 @@ func (c Config) Validate() error {
 		return fmt.Errorf("invalid configuration: need DUNGEON_GOLD_BASE>=1, DUNGEON_GOLD_PER_FLOOR>=0 and DUNGEON_LOSSES_PER_DAY>=1")
 	case c.ExpeditionInterval < time.Second || c.ExpeditionMax < 1 || c.ExpeditionGoldBase < 1 || c.ExpeditionGoldPerFloor < 0:
 		return fmt.Errorf("invalid configuration: need EXPEDITION_INTERVAL>=1s, EXPEDITION_MAX>=1, EXPEDITION_GOLD_BASE>=1 and EXPEDITION_GOLD_PER_FLOOR>=0")
+	case c.SellPercent < 0 || c.SellPercent > 99:
+		return fmt.Errorf("invalid configuration: need 0<=SELL_PERCENT<=99")
 	case c.RateLimitAPI < 0 || c.RateLimitAuth < 0 || c.RateLimitRegister < 0 || c.LivePerIP < 0:
 		return fmt.Errorf("invalid configuration: RATE_LIMIT_* and LIVE_PER_IP must not be negative")
 	}

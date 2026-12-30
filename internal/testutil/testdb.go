@@ -186,6 +186,34 @@ func NewOwnedItem(t testing.TB, p *pgxpool.Pool, owner int64, typ string, level 
 	return id
 }
 
+// NewWonItem is NewOwnedItem for an item that the player won at auction for the
+// given price, with everything that the settlement leaves behind.
+func NewWonItem(t testing.TB, p *pgxpool.Pool, owner int64, typ string, level int, startPrice, paid int64) int64 {
+	t.Helper()
+	item := NewOwnedItem(t, p, owner, typ, level)
+	if _, err := p.Exec(context.Background(), `
+		WITH round AS (
+			INSERT INTO auction_rounds DEFAULT VALUES RETURNING id
+		), auction AS (
+			INSERT INTO auctions (round_id, item_id, level_bracket, start_price, current_price, top_bidder_id, end_at, status)
+			SELECT id, $1, $2, $3, $4, $5, now(), 'settled' FROM round RETURNING id
+		), bid AS (
+			INSERT INTO bids (auction_id, user_id, amount, idempotency_key) SELECT id, $5, $4, 'won-' || id FROM auction RETURNING id
+		), ledger AS (
+			INSERT INTO gold_ledger (user_id, entry_type, delta_available, delta_frozen, ref_type, ref_id)
+			SELECT $5, 'grant', $4, 0, 'seed', 1000000 + id FROM auction
+			UNION ALL SELECT $5, 'freeze', -$4::bigint, $4, 'bid', id FROM bid
+			UNION ALL SELECT $5, 'spend', 0, -$4::bigint, 'auction', id FROM auction
+		), received AS (
+			INSERT INTO inbox (user_id, item_id, auction_id, message) SELECT $5, $1, id, 'won' FROM auction
+		)
+		UPDATE users SET xp = xp + $4 WHERE id = $5`,
+		item, level/10, startPrice, paid, owner); err != nil {
+		t.Fatalf("insert won item: %v", err)
+	}
+	return item
+}
+
 // AuctionOpts configures NewAuction. Zero values pick sensible defaults.
 type AuctionOpts struct {
 	ItemLevel  int           // default 15

@@ -4,7 +4,7 @@ import type { Auction, AuctionChange, InboxItem, Me } from './types'
 
 export interface Notice {
   id: string // a newer notice about the same thing replaces the older one
-  kind: 'outbid' | 'won' | 'level'
+  kind: 'outbid' | 'won' | 'level' | 'sold'
   title: string
   text: string
   newBracket?: number // reached with this level
@@ -78,7 +78,7 @@ export function noticesFromLevel(before: Me, after: Me): Notice[] {
 }
 
 /**
- * Notices about lost leads, won auctions and level-ups. `rows`, `inbox` and `me`
+ * Notices about lost leads, won auctions, level-ups and what was sold. `rows`, `inbox` and `me`
  * must belong to the viewer; pass undefined while they are loading.
  */
 export function useNotices(
@@ -132,7 +132,8 @@ export function useNotices(
     (changes: AuctionChange[]) => add(noticesFromChanges(leads.current, changes, viewerName)),
     [viewerName, add],
   )
+  const onSold = useCallback((name: string, gold: number) => add([{ id: 'sold', kind: 'sold', title: `已賣出「${name}」`, text: `獲得 ${formatGold(gold)} 金幣` }]), [add])
   const dismiss = useCallback((notice: Notice) => setNotices((old) => old.filter((n) => n !== notice)), [])
 
-  return { notices, onChanges, dismiss }
+  return { notices, onChanges, onSold, dismiss }
 }

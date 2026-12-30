@@ -124,6 +124,8 @@ export const api = {
     request<Roster>(`/api/me/equipment/${itemId}`, { method: 'PUT', viewer, body: { slave_id: slaveId }, keepalive: true }),
   /** Takes everything off a slave; answers like wear. */
   takeOffAll: (viewer: Viewer, slaveId: number) => request<Roster>(`/api/me/slaves/${slaveId}/equipment`, { method: 'DELETE', viewer, keepalive: true }),
+  /** Sells an item for good. Repeating it answers with the same gold and pays nothing more. */
+  sell: (viewer: Viewer, itemId: number) => request<{ gold: number }>(`/api/me/items/${itemId}/sale`, { method: 'POST', viewer }),
   auctions: (viewer: Viewer | null, f: Filters) =>
     request<{ auctions: Auction[] }>(auctionsPath(f), { viewer }).then((r) => r.auctions),
   placeBid: (viewer: Viewer, auctionId: number, amount: number) =>

@@ -32,6 +32,34 @@ func (q *Queries) ClearSlot(ctx context.Context, arg ClearSlotParams) error {
 	return err
 }
 
+const getItemForSale = `-- name: GetItemForSale :one
+SELECT t.type, a.start_price, e.slave_id
+FROM items i
+JOIN item_templates t ON t.id = i.template_id
+LEFT JOIN auctions a ON a.item_id = i.id
+LEFT JOIN slave_equipment e ON e.item_id = i.id
+WHERE i.id = $1 AND i.owner_id = $2::bigint
+`
+
+type GetItemForSaleParams struct {
+	ItemID  int64
+	OwnerID int64
+}
+
+type GetItemForSaleRow struct {
+	Type       string
+	StartPrice *int64
+	SlaveID    *int64
+}
+
+// What selling an item depends on; the start price is null for what was never auctioned.
+func (q *Queries) GetItemForSale(ctx context.Context, arg GetItemForSaleParams) (GetItemForSaleRow, error) {
+	row := q.db.QueryRow(ctx, getItemForSale, arg.ItemID, arg.OwnerID)
+	var i GetItemForSaleRow
+	err := row.Scan(&i.Type, &i.StartPrice, &i.SlaveID)
+	return i, err
+}
+
 const getOwnedItemType = `-- name: GetOwnedItemType :one
 SELECT t.type
 FROM items i
@@ -51,27 +79,48 @@ func (q *Queries) GetOwnedItemType(ctx context.Context, arg GetOwnedItemTypePara
 	return type_, err
 }
 
+const getSaleGold = `-- name: GetSaleGold :one
+SELECT delta_available FROM gold_ledger
+WHERE user_id = $1 AND entry_type = 'grant' AND ref_type = 'sale' AND ref_id = $2
+`
+
+type GetSaleGoldParams struct {
+	UserID int64
+	ItemID int64
+}
+
+// What the player got for an item they have already sold.
+func (q *Queries) GetSaleGold(ctx context.Context, arg GetSaleGoldParams) (int64, error) {
+	row := q.db.QueryRow(ctx, getSaleGold, arg.UserID, arg.ItemID)
+	var delta_available int64
+	err := row.Scan(&delta_available)
+	return delta_available, err
+}
+
 const listOwnedItems = `-- name: ListOwnedItems :many
-SELECT i.id, i.level, t.name, t.type, t.attack, t.defense, t.agility, e.slave_id
+SELECT i.id, i.level, t.name, t.type, t.attack, t.defense, t.agility, e.slave_id, a.start_price
 FROM items i
 JOIN item_templates t ON t.id = i.template_id
 LEFT JOIN slave_equipment e ON e.item_id = i.id
+LEFT JOIN auctions a ON a.item_id = i.id
 WHERE i.owner_id = $1::bigint
 ORDER BY i.level DESC, t.min_level DESC, i.id
 `
 
 type ListOwnedItemsRow struct {
-	ID      int64
-	Level   int32
-	Name    string
-	Type    string
-	Attack  int32
-	Defense int32
-	Agility int32
-	SlaveID *int64
+	ID         int64
+	Level      int32
+	Name       string
+	Type       string
+	Attack     int32
+	Defense    int32
+	Agility    int32
+	SlaveID    *int64
+	StartPrice *int64
 }
 
-// Everything a player owns, best first, and which slave wears it.
+// Everything a player owns, best first, which slave wears it, and what its
+// auction started at (null for what was never auctioned).
 func (q *Queries) ListOwnedItems(ctx context.Context, ownerID int64) ([]ListOwnedItemsRow, error) {
 	rows, err := q.db.Query(ctx, listOwnedItems, ownerID)
 	if err != nil {
@@ -90,6 +139,7 @@ func (q *Queries) ListOwnedItems(ctx context.Context, ownerID int64) ([]ListOwne
 			&i.Defense,
 			&i.Agility,
 			&i.SlaveID,
+			&i.StartPrice,
 		); err != nil {
 			return nil, err
 		}

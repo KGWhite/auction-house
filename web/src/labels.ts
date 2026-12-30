@@ -81,7 +81,11 @@ export function errorMessage(err: unknown): string {
     case 'auction_not_found':
       return '找不到這場拍賣'
     case 'item_not_found':
-      return '找不到這件裝備'
+      return '找不到這件物品'
+    case 'item_worn':
+      return '有奴隸正穿著這件裝備，請先卸下'
+    case 'not_sellable':
+      return '這件物品不能賣出'
     case 'slave_not_found':
       return '找不到這名奴隸'
     case 'unauthorized':

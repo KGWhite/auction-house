@@ -6,14 +6,17 @@ import { bracketLabel } from '../labels'
 import type { Notice } from '../notices'
 
 const SHOW_MS = 10_000
+// What was sold is no news to the player, who may want the button below it to sell the next item.
+const SHOW_SOLD_MS = 3000
 
 const STYLES: Record<Notice['kind'], string> = {
   outbid: 'bg-[#fff1d6] text-[#5a2405] ring-ember',
   won: 'bg-laurel text-[#fdf6e3] ring-gold',
   level: 'bg-wine text-[#fdf0d8] ring-gold',
+  sold: 'bg-laurel text-[#fdf6e3] ring-gold',
 }
 
-const ICONS: Record<Notice['kind'], string> = { outbid: swords, won: laurel, level: standard }
+const ICONS: Record<Notice['kind'], string> = { outbid: swords, won: laurel, level: standard, sold: laurel }
 
 interface Props {
   notices: Notice[]
@@ -41,12 +44,12 @@ export function Notices({ notices, children, onDismiss, ...show }: Props) {
 
 function NoticeCard({ notice, onDismiss, onShowBracket, onShowSlave }: { notice: Notice } & Omit<Props, 'notices' | 'children'>) {
   useEffect(() => {
-    const id = setTimeout(() => onDismiss(notice), SHOW_MS)
+    const id = setTimeout(() => onDismiss(notice), notice.kind === 'sold' ? SHOW_SOLD_MS : SHOW_MS)
     return () => clearTimeout(id)
   }, [notice, onDismiss])
 
   return (
-    <div className={`pointer-events-auto flex items-start gap-3 rounded-sm px-4 py-3 text-sm shadow-xl ring-2 ${STYLES[notice.kind]}`}>
+    <div className={`${notice.kind === 'sold' ? '' : 'pointer-events-auto'} flex items-start gap-3 rounded-sm px-4 py-3 text-sm shadow-xl ring-2 ${STYLES[notice.kind]}`}>
       <img src={ICONS[notice.kind]} alt="" className="size-12 shrink-0" />
       <div className="min-w-0 flex-1">
         <div className="font-serif text-lg leading-snug break-words">{notice.title}</div>
@@ -80,7 +83,7 @@ function NoticeCard({ notice, onDismiss, onShowBracket, onShowSlave }: { notice:
           </button>
         )}
       </div>
-      <button type="button" aria-label="關閉通知" className="-m-2 cursor-pointer p-2 text-xl leading-none opacity-75 hover:opacity-100" onClick={() => onDismiss(notice)}>
+      <button type="button" aria-label="關閉通知" className="pointer-events-auto -m-2 cursor-pointer p-2 text-xl leading-none opacity-75 hover:opacity-100" onClick={() => onDismiss(notice)}>
         ×
       </button>
     </div>

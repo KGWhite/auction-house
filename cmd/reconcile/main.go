@@ -39,13 +39,14 @@ func main() {
 		fmt.Println("  b. no negative balances")
 		fmt.Println("  c. gold is conserved (available + frozen + spent == granted)")
 		fmt.Println("  d. active auctions: only the top bidder has frozen gold, equal to the current price")
-		fmt.Println("  e. settled auctions: item owned by the winner, exactly one spend entry")
+		fmt.Println("  e. settled auctions: item owned by the winner or sold by them, exactly one spend entry")
 		fmt.Println("  f. all frozen gold belongs to a bid that leads an active auction")
 		fmt.Println("  g. every claimed supply was granted exactly once")
 		fmt.Println("  h. every player's experience equals the gold they spent on won auctions")
 		fmt.Println("  i. only slaves wear equipment, each item in the slot of its type")
 		fmt.Println("  j. every dungeon floor beaten was rewarded exactly once")
 		fmt.Println("  k. every won expedition was rewarded exactly once")
+		fmt.Println("  l. only won items were sold, each once and for less than it cost")
 		return
 	}
 	fmt.Printf("reconcile: FAILED - %d violation(s)\n", len(violations))

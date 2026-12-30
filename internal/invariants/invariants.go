@@ -29,6 +29,7 @@ const (
 	CodeWornItem        = "i_worn_item"
 	CodeDungeonMismatch = "j_dungeon_ledger_mismatch"
 	CodeExpedition      = "k_expedition_ledger_mismatch"
+	CodeSale            = "l_sale"
 )
 
 // Violation describes one broken invariant.
@@ -49,8 +50,8 @@ func (v Violation) String() string { return fmt.Sprintf("[%s] %s", v.Code, v.Mes
 //	c. conservation: sum(available + frozen) + sum(spend) == sum(grant)
 //	d. every active auction: only the top bidder has outstanding frozen gold
 //	   for it, and that amount equals current_price
-//	e. every settled auction: item owner is the top bidder and exactly one
-//	   spend ledger entry equals the final price
+//	e. every settled auction: item owner is the top bidder, or nobody once
+//	   they sold it, and exactly one spend ledger entry equals the final price
 //	f. every freeze/unfreeze entry references a bid of the same user, and each
 //	   user's frozen gold equals the sum of the prices of the active auctions
 //	   they lead (so no frozen gold exists without a reason)
@@ -62,6 +63,7 @@ func (v Violation) String() string { return fmt.Sprintf("[%s] %s", v.Code, v.Mes
 //	   other floor was
 //	k. every won expedition was rewarded exactly once, and no other expedition
 //	   rewards exist
+//	l. every item sold back was won by the seller, for more than they got for it
 func CheckInvariants(ctx context.Context, pool *pgxpool.Pool) ([]Violation, error) {
 	var out []Violation
 	err := pgx.BeginTxFunc(ctx, pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
@@ -210,6 +212,15 @@ func check(ctx context.Context, q *db.Queries) ([]Violation, error) {
 	for _, r := range expeditions {
 		add(CodeExpedition, "user %d has won %d expeditions but the ledger has %d expedition rewards, or they are misnumbered",
 			r.UserID, r.ExpeditionCount, r.LedgerCount)
+	}
+
+	sales, err := q.InvSaleViolations(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range sales {
+		add(CodeSale, "ledger entry %d: user %d got %d gold for item %d, which they did not win or paid no more for",
+			r.LedgerID, r.UserID, r.Gold, r.ItemID)
 	}
 	return out, nil
 }

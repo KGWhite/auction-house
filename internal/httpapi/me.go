@@ -113,6 +113,7 @@ type inboxJSON struct {
 	AuctionID *int64         `json:"auction_id"`
 	Item      *ownedItemJSON `json:"item"`
 	PricePaid *int64         `json:"price_paid"`
+	SellPrice *int64         `json:"sell_price"` // null when it cannot be sold
 }
 
 func (s *Server) getInbox(w http.ResponseWriter, r *http.Request) {
@@ -128,6 +129,9 @@ func (s *Server) getInbox(w http.ResponseWriter, r *http.Request) {
 	out := make([]inboxJSON, 0, len(rows))
 	for _, row := range rows {
 		e := inboxJSON{ID: row.ID, Message: row.Message, CreatedAt: row.CreatedAt, AuctionID: row.AuctionID, PricePaid: row.PricePaid}
+		if row.StartPrice != nil {
+			e.SellPrice = s.sellPrice(*row.StartPrice)
+		}
 		if row.ItemID != nil && row.ItemName != nil && row.ItemType != nil && row.ItemLevel != nil {
 			e.Item = &ownedItemJSON{ID: *row.ItemID, itemJSON: itemJSON{
 				Name: *row.ItemName, Type: *row.ItemType, Level: int(*row.ItemLevel),

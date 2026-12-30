@@ -1,16 +1,21 @@
-import type { InboxItem, Roster } from '../types'
+import { useState } from 'react'
+import type { InboxItem, Roster, Viewer } from '../types'
 import { formatDateTime, formatGold } from '../format'
 import { itemTypeLabel } from '../labels'
 import { ItemArt } from './ItemArt'
+import { SellDialog } from './SellDialog'
 import { StatLine } from './StatLine'
 
 interface Props {
+  viewer: Viewer
   items: InboxItem[]
   roster: Roster | undefined
   onShowSlave: (id: number) => void
+  onSold: (name: string, gold: number) => void
 }
 
-export function InboxPanel({ items, roster, onShowSlave }: Props) {
+export function InboxPanel({ viewer, items, roster, onShowSlave, onSold }: Props) {
+  const [selling, setSelling] = useState<InboxItem | null>(null)
   const wornBy = new Map(roster?.equipment.map((e) => [e.id, roster.slaves.find((s) => s.id === e.slave_id)]))
   return (
     <section className="slab">
@@ -23,8 +28,8 @@ export function InboxPanel({ items, roster, onShowSlave }: Props) {
       ) : (
         <ul className="divide-y divide-[#dccdaf]" data-testid="inbox-list">
           {items.map((it) => (
-            <li key={it.id} className="grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-0.5 px-4 py-3 text-sm sm:grid-cols-[auto_minmax(14rem,auto)_1fr_auto] sm:gap-x-6">
-              {it.item ? <ItemArt item={it.item} className="row-span-3 h-16 w-14 sm:row-span-1" /> : <span className="row-span-3 w-14 sm:row-span-1" />}
+            <li key={it.id} className="grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-0.5 px-4 py-3 text-sm sm:grid-cols-[auto_minmax(14rem,auto)_1fr_auto_10rem] sm:gap-x-6">
+              {it.item ? <ItemArt item={it.item} className="row-span-4 h-16 w-14 sm:row-span-1" /> : <span className="row-span-4 w-14 sm:row-span-1" />}
               <div>
                 <span className="font-serif text-base">{it.item?.name ?? '（物品）'}</span>
                 {it.item && (
@@ -44,9 +49,25 @@ export function InboxPanel({ items, roster, onShowSlave }: Props) {
                 花費 <span className="font-bold text-ink">{it.price_paid === null ? '—' : formatGold(it.price_paid)}</span> 金幣
               </div>
               <div className="text-xs text-ink-soft">{formatDateTime(it.created_at)}</div>
+              <div className="text-xs text-ink-soft sm:text-right">
+                {it.sell_price === null ? (
+                  it.auction_id === null && '免費的奴隸不能賣出'
+                ) : it.item && wornBy.get(it.item.id) ? (
+                  `卸下後可賣 ${formatGold(it.sell_price)} 金幣`
+                ) : (
+                  roster && (
+                    <button type="button" className="btn-plain mt-1.5 px-4 py-2 text-sm sm:mt-0" aria-label={`賣出${it.item?.name}，${formatGold(it.sell_price)} 金幣`} onClick={() => setSelling(it)}>
+                      賣 {formatGold(it.sell_price)} 金幣
+                    </button>
+                  )
+                )}
+              </div>
             </li>
           ))}
         </ul>
+      )}
+      {selling?.item && selling.sell_price !== null && roster && (
+        <SellDialog viewer={viewer} item={selling.item} price={selling.sell_price} roster={roster} onSold={onSold} onClose={() => setSelling(null)} />
       )}
     </section>
   )

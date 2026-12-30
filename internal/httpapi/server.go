@@ -66,6 +66,7 @@ func New(cfg config.Config, pool *pgxpool.Pool, svc *auction.Service, pub *notif
 	mux.HandleFunc("GET /api/me/roster", s.getRoster)
 	mux.HandleFunc("PUT /api/me/equipment/{id}", s.wearEquipment)
 	mux.HandleFunc("DELETE /api/me/slaves/{id}/equipment", s.takeOffAll)
+	mux.HandleFunc("POST /api/me/items/{id}/sale", s.sellItem)
 	mux.HandleFunc("GET /api/me/dungeon", s.getDungeon)
 	mux.HandleFunc("PUT /api/me/dungeon/team", s.saveTeam)
 	mux.HandleFunc("POST /api/me/dungeon/fights", s.fightFloor)

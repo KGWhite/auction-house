@@ -37,6 +37,7 @@ const item = (id: number, over: Partial<InboxItem> = {}): InboxItem => ({
   auction_id: id,
   item: { id, name: `物品${id}`, type: 'ring', level: 5, stats: { attack: 1, defense: 0, agility: 0 } },
   price_paid: 1000,
+  sell_price: 250,
   ...over,
 })
 
