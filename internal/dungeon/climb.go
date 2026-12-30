@@ -41,6 +41,7 @@ type Rules struct {
 	GoldPerFloor int64
 	LossesPerDay int
 	TimeZone     string // days change at midnight here
+	Unlimited    bool   // for test players: losses are counted, but never use up the tries
 }
 
 // RulesFromConfig extracts the dungeon rules from the configuration.
@@ -86,6 +87,9 @@ func Load(ctx context.Context, q *db.Queries, r Rules, userID int64) (State, err
 	st := State{
 		Floor: int(row.Floor), TriesLeft: max(0, r.LossesPerDay-int(row.LossesToday)), ResetSeconds: row.ResetSeconds,
 		StarterTaken: row.StarterTaken, Team: row.Team,
+	}
+	if r.Unlimited {
+		st.TriesLeft = r.LossesPerDay
 	}
 	for _, s := range roster.Slaves {
 		st.Slaves = append(st.Slaves, Slave{Slave: s, Kind: KindOf(s.Base)})

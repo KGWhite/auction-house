@@ -19,3 +19,6 @@ SELECT * FROM bids WHERE auction_id = $1 ORDER BY id DESC LIMIT 1;
 
 -- name: CountBidsForAuction :one
 SELECT count(*) FROM bids WHERE auction_id = $1;
+
+-- name: HasBidFromOthers :one
+SELECT EXISTS (SELECT 1 FROM bids WHERE auction_id = sqlc.arg(auction_id) AND user_id <> ALL (sqlc.arg(user_ids)::bigint[]))::boolean;

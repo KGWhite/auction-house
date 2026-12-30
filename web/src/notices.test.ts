@@ -88,6 +88,7 @@ describe('level-up notices', () => {
     gold_available: 0,
     gold_frozen: 0,
     inbox_count: 0,
+    tester: false,
     xp: { current: 0, needed },
     supply: { amount: 500 + 100 * level, wait_seconds: 0 },
   })

@@ -99,6 +99,7 @@ SUPPLY_INTERVAL=1m
 | `LEVEL_XP_BASE` / `LEVEL_XP_PER_LEVEL` | `500` / `250` | 得標花費 1 金幣得 1 經驗；升下一級所需 = 基本值 + 每級加給 × 目前等級。最高等級由 `BRACKET_MAX` 決定（59 級） |
 | `DUNGEON_GOLD_BASE` / `DUNGEON_GOLD_PER_FLOOR` | `100` / `20` | 地下城每層首次通關的金幣 = 基本值 + 每層加給 × 樓層，首領加倍 |
 | `DUNGEON_LOSSES_PER_DAY` / `DUNGEON_TIME_ZONE` | `3` / `Asia/Taipei` | 每天可以輸幾次，以及在哪個時區的午夜重新計算 |
+| `TEST_PLAYER_IDS` | 無 | 測試模式：這些玩家 id 的地下城失敗次數不限，並可立刻結束只有他們出過價的拍賣（主機上用 `auction test-mode` 設定） |
 | `SESSION_TTL` | `720h` | 登入有效時間 |
 | `RATE_LIMIT_API` | `50` | 每個 IP 每秒的請求數，可短暫累積到 200 個（以下四項設為 0 即停用） |
 | `RATE_LIMIT_AUTH` | `30` | 每個 IP 每 5 分鐘的登入、註冊、改密碼嘗試次數 |

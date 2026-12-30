@@ -37,6 +37,7 @@ func TestLoadOverrides(t *testing.T) {
 		"SETTLE_BATCH_SIZE":     "9",
 		"TRUSTED_PROXIES":       "10.0.0.0/8, fd00::/8",
 		"RATE_LIMIT_API":        "0",
+		"TEST_PLAYER_IDS":       "7,12",
 	}))
 	if err != nil {
 		t.Fatal(err)
@@ -44,6 +45,9 @@ func TestLoadOverrides(t *testing.T) {
 	if !c.IsDev() || c.BidIncrementPercent != 7 || c.BandVeryShort != 10*time.Second ||
 		c.AuctionMaxDuration != 2*time.Second || c.SettleBatchSize != 9 {
 		t.Fatalf("unexpected config %+v", c)
+	}
+	if !c.IsTester(7) || !c.IsTester(12) || c.IsTester(1) || c.IsTester(0) || Default().IsTester(7) {
+		t.Fatalf("test players %v", c.TestPlayers)
 	}
 	proxies := []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("fd00::/8")}
 	if !reflect.DeepEqual(c.TrustedProxies, proxies) || c.RateLimitAPI != 0 {
@@ -54,6 +58,8 @@ func TestLoadOverrides(t *testing.T) {
 func TestLoadInvalid(t *testing.T) {
 	cases := []map[string]string{
 		{"BID_INCREMENT_PERCENT": "abc"},
+		{"TEST_PLAYER_IDS": "7,alice"},
+		{"TEST_PLAYER_IDS": "0"},
 		{"BAND_SHORT": "1s"},           // not above BAND_VERY_SHORT
 		{"AUCTION_MIN_DURATION": "1h"}, // min > max
 		{"ITEMS_PER_BRACKET": "0"},

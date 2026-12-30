@@ -19,6 +19,7 @@ usage() {
   rollback           手動回到更新前的版本
   backup             立刻備份資料庫
   restore [備份檔]   還原資料庫（不指定時列出備份讓你選）
+  test-mode          查看測試模式；on 玩家名稱 加入一個帳號，off 全部關閉
   status             查看版本、服務、網站與備份狀態
 TXT
 }
@@ -627,6 +628,62 @@ cmd_restore() {
   say "還原完成。"
 }
 
+# --------------------------------------------------------------- test mode
+
+set_test_players() { # set_test_players IDS: writes .env and restarts the server with it
+  if grep -q '^TEST_PLAYER_IDS=' .env; then
+    sed -i "s/^TEST_PLAYER_IDS=.*/TEST_PLAYER_IDS=$1/" .env
+  else
+    printf '\n# sudo auction test-mode\nTEST_PLAYER_IDS=%s\n' "$1" >>.env
+  fi
+  docker compose up -d --no-build --no-deps --wait --wait-timeout 90 server
+}
+
+# The ids are looked up here, because a name that nobody has yet could be
+# registered by anyone.
+cmd_test-mode() {
+  need_install
+  lock 5
+  start_log test-mode
+  load_state
+  case "$PHASE" in
+    '' | done | rolled-back) ;;
+    *) die "上一次更新中途中斷。請先執行：sudo auction rollback" ;;
+  esac
+  local before ids id
+  before=$(setting TEST_PLAYER_IDS)
+  case "${1:-}" in
+    '')
+      if [ -z "$before" ]; then echo "測試模式：關閉"; return; fi
+      echo "測試模式：開啟，帳號如下"
+      psql_on "" <<<"SELECT '  ' || name FROM users WHERE id = ANY ('{$before}'::bigint[]) ORDER BY id"
+      return
+      ;;
+    on)
+      [ $# = 2 ] && [ -n "$2" ] || die "請加上玩家名稱：sudo auction test-mode on 玩家名稱"
+      id=$(psql_on "" <<<"SELECT id FROM users WHERE name = '${2//\'/\'\'}'")
+      [ -n "$id" ] || die "沒有叫「$2」的玩家，請確認大小寫。"
+      case ",$before," in *",$id,"*) say "「$2」已經在測試模式。"; return ;; esac
+      ids=${before:+$before,}$id
+      ;;
+    off)
+      [ $# = 1 ] || die "off 會關閉所有帳號的測試模式，後面不用加名稱。"
+      if [ -z "$before" ]; then say "測試模式本來就是關閉的。"; return; fi
+      ids=
+      ;;
+    *) die "用法：sudo auction test-mode [on 玩家名稱 | off]" ;;
+  esac
+  if ! quiet "重新啟動遊戲伺服器（幾秒鐘）" set_test_players "$ids"; then
+    set_test_players "$before" >>"$LOG" 2>&1 </dev/null || true
+    die "沒有成功，已改回原本的設定。完整紀錄：$LOG"
+  fi
+  if [ -n "$ids" ]; then
+    say "「$2」已進入測試模式，重新整理網頁後生效。測試完執行：sudo auction test-mode off"
+  else
+    say "測試模式已關閉。"
+  fi
+}
+
 cmd_status() {
   need_install
   local newest age
@@ -639,6 +696,7 @@ cmd_status() {
   docker compose ps -a --format 'table {{.Service}}\t{{.Status}}'
   if site_ok; then echo "網站：https://$(setting SITE_DOMAIN) 正常"; else echo "網站：https://$(setting SITE_DOMAIN) 沒有正常回應"; fi
   if [ -n "$(setting UPSTREAM_PROXY)" ]; then check_upstream; fi
+  [ -z "$(setting TEST_PLAYER_IDS)" ] || echo "測試模式：開啟中，查看是哪些帳號請執行 sudo auction test-mode"
   newest=$(find backups -maxdepth 1 -name '*.dump' -printf '%T@ %p\n' | sort -rn | head -n 1 | cut -d' ' -f2-)
   if [ -z "$newest" ]; then
     echo "備份：還沒有"
@@ -655,7 +713,7 @@ main() {
   cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
   local command=${1:-}
   case "$command" in
-    install | update | rollback | backup | restore | status) ;;
+    install | update | rollback | backup | restore | test-mode | status) ;;
     *) usage; [ -z "$command" ] && exit 0 || exit 2 ;;
   esac
   [ "$(id -u)" = 0 ] || { echo "請加上 sudo 執行。"; exit 1; }

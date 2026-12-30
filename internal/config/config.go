@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/netip"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -58,6 +59,12 @@ type Config struct {
 	DungeonGoldPerFloor int64
 	DungeonLossesPerDay int
 	DungeonTimeZone     string
+
+	// TestPlayers are the ids of accounts that may try the game out faster, on a
+	// public server too: no limit on dungeon losses, and ending an auction at once
+	// when nobody outside this list has bid on it. Empty by default. They are ids
+	// and not names so that nobody can get in by registering a listed name.
+	TestPlayers []int64
 
 	// TrustedProxies are the networks of our own reverse proxies. Only requests
 	// that come from them may name the client's address in X-Real-IP.
@@ -114,6 +121,9 @@ func Default() Config {
 // IsDev reports whether the development-only features (X-Dev-User-Id header,
 // /api/dev/* and /api/users routes) are enabled.
 func (c Config) IsDev() bool { return c.AppEnv == "dev" }
+
+// IsTester reports whether the player is one of the TestPlayers.
+func (c Config) IsTester(userID int64) bool { return slices.Contains(c.TestPlayers, userID) }
 
 // Load reads the configuration from the process environment.
 func Load() (Config, error) { return LoadFrom(os.Getenv) }
@@ -185,7 +195,18 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 	i64("DUNGEON_GOLD_PER_FLOOR", &c.DungeonGoldPerFloor)
 	integer("DUNGEON_LOSSES_PER_DAY", &c.DungeonLossesPerDay)
 	str("DUNGEON_TIME_ZONE", &c.DungeonTimeZone)
-	for _, v := range strings.FieldsFunc(getenv("TRUSTED_PROXIES"), func(r rune) bool { return r == ',' || r == ' ' }) {
+	list := func(key string) []string {
+		return strings.FieldsFunc(getenv(key), func(r rune) bool { return r == ',' || r == ' ' })
+	}
+	for _, v := range list("TEST_PLAYER_IDS") {
+		id, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || id <= 0 {
+			errs = append(errs, fmt.Sprintf("TEST_PLAYER_IDS: %q is not a player id", v))
+			continue
+		}
+		c.TestPlayers = append(c.TestPlayers, id)
+	}
+	for _, v := range list("TRUSTED_PROXIES") {
 		p, err := netip.ParsePrefix(v)
 		if err != nil {
 			errs = append(errs, fmt.Sprintf("TRUSTED_PROXIES: %v", err))

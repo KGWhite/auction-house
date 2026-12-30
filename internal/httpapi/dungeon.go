@@ -17,6 +17,7 @@ type dungeonJSON struct {
 	Next             *floorJSON         `json:"next"` // null at the top
 	TriesLeft        int                `json:"tries_left"`
 	TriesPerDay      int                `json:"tries_per_day"`
+	Unlimited        bool               `json:"unlimited"` // a test player: losing uses up nothing
 	ResetSeconds     int64              `json:"reset_seconds"`
 	StarterAvailable bool               `json:"starter_available"`
 	Team             []int64            `json:"team"` // the last one, front to back
@@ -50,7 +51,7 @@ type dungeonSlaveJSON struct {
 
 func toDungeonJSON(st dungeon.State, rules dungeon.Rules) dungeonJSON {
 	out := dungeonJSON{
-		Floor: st.Floor, Floors: dungeon.Floors, TriesLeft: st.TriesLeft, TriesPerDay: rules.LossesPerDay, ResetSeconds: st.ResetSeconds,
+		Floor: st.Floor, Floors: dungeon.Floors, TriesLeft: st.TriesLeft, TriesPerDay: rules.LossesPerDay, Unlimited: rules.Unlimited, ResetSeconds: st.ResetSeconds,
 		StarterAvailable: !st.StarterTaken, Team: append([]int64{}, st.Team...), Slaves: make([]dungeonSlaveJSON, 0, len(st.Slaves)),
 	}
 	if st.Floor < dungeon.Floors {
@@ -66,6 +67,12 @@ func toDungeonJSON(st dungeon.State, rules dungeon.Rules) dungeonJSON {
 	return out
 }
 
+func (s *Server) dungeonRules(uid int64) dungeon.Rules {
+	rules := dungeon.RulesFromConfig(s.cfg)
+	rules.Unlimited = s.cfg.IsTester(uid)
+	return rules
+}
+
 func (s *Server) getDungeon(w http.ResponseWriter, r *http.Request) {
 	uid, ok := s.requireUser(w, r)
 	if !ok {
@@ -75,7 +82,7 @@ func (s *Server) getDungeon(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) writeDungeon(w http.ResponseWriter, r *http.Request, uid int64) {
-	rules := dungeon.RulesFromConfig(s.cfg)
+	rules := s.dungeonRules(uid)
 	st, err := dungeon.Load(r.Context(), s.queries, rules, uid)
 	if err != nil {
 		s.internalError(w, err)
@@ -109,7 +116,7 @@ func (s *Server) fightFloor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	res, err := dungeon.Climb(r.Context(), s.pool, dungeon.RulesFromConfig(s.cfg), uid, req.Floor, req.Team, key)
+	res, err := dungeon.Climb(r.Context(), s.pool, s.dungeonRules(uid), uid, req.Floor, req.Team, key)
 	switch {
 	case errors.Is(err, dungeon.ErrInvalidTeam):
 		writeError(w, http.StatusBadRequest, "invalid_team", "a team is 1 to 3 different slaves")

@@ -159,6 +159,30 @@ func (s *Server) placeBid(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// settleAuctionNow lets a test player end an auction at once. For everyone else
+// it does not exist. Repeating it answers auction_ended and changes nothing.
+func (s *Server) settleAuctionNow(w http.ResponseWriter, r *http.Request) {
+	uid, err := s.viewerID(r)
+	if err != nil {
+		s.internalError(w, err)
+		return
+	}
+	if !s.cfg.IsTester(uid) {
+		noSuchEndpoint(w, r)
+		return
+	}
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	if err := s.auction.SettleNow(r.Context(), id, s.cfg.TestPlayers); err != nil {
+		s.writeAuctionError(w, err)
+		return
+	}
+	s.logger.Printf("test mode: player %d ended auction %d", uid, id)
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // writeAuctionError maps domain errors to HTTP statuses and the uniform error body.
 func (s *Server) writeAuctionError(w http.ResponseWriter, err error) {
 	switch {
@@ -171,6 +195,10 @@ func (s *Server) writeAuctionError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "already_top_bidder", "you are already the top bidder")
 	case errors.Is(err, auction.ErrAuctionEnded):
 		writeError(w, http.StatusGone, "auction_ended", "the auction has ended")
+	case errors.Is(err, auction.ErrNoBids):
+		writeError(w, http.StatusConflict, "no_bids", "nobody has bid on this auction yet")
+	case errors.Is(err, auction.ErrContested):
+		writeError(w, http.StatusConflict, "auction_contested", "other players have bid on this auction")
 	case errors.Is(err, auction.ErrInsufficientGold):
 		writeError(w, http.StatusUnprocessableEntity, "insufficient_gold", "not enough available gold")
 	case errors.Is(err, auction.ErrLevelBracketMismatch):

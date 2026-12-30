@@ -54,7 +54,7 @@ export function DungeonPanel({ viewer, dungeon, secondsSinceUpdate, failed, onSh
   const reset = Math.max(0, dungeon.reset_seconds - secondsSinceUpdate)
   // At midnight the tries are back; the server has the last word.
   const triesLeft = reset === 0 ? dungeon.tries_per_day : dungeon.tries_left
-  const blocked = triesLeft === 0 ? `今天的失敗機會用完了，${formatWait(reset)}後恢復。可以先去加強裝備。` : null
+  const blocked = triesLeft === 0 && !dungeon.unlimited ? `今天的失敗機會用完了，${formatWait(reset)}後恢復。可以先去加強裝備。` : null
   const error = fight.isError ? (isOutcomeUnknown(fight.error) ? '無法確認戰鬥結果，請再按一次，不會重複計算' : errorMessage(fight.error)) : null
   const send = () => {
     if (!next) return
@@ -85,7 +85,13 @@ export function DungeonPanel({ viewer, dungeon, secondsSinceUpdate, failed, onSh
       <section className="slab">
         <Heading>
           <span data-testid="tries">
-            今日還可失敗 <strong className="text-gold tabular-nums">{triesLeft}</strong> / {dungeon.tries_per_day} 次
+            {dungeon.unlimited ? (
+              '測試模式：失敗次數不限'
+            ) : (
+              <>
+                今日還可失敗 <strong className="text-gold tabular-nums">{triesLeft}</strong> / {dungeon.tries_per_day} 次
+              </>
+            )}
           </span>
         </Heading>
         <Progress dungeon={dungeon} />
@@ -160,7 +166,7 @@ export function DungeonPanel({ viewer, dungeon, secondsSinceUpdate, failed, onSh
                 <button type="button" className="btn px-10 pt-3 pb-3.5 text-lg" disabled={team.length === 0 || fight.isPending || blocked !== null} onClick={send}>
                   {fight.isPending ? '戰鬥中…' : `挑戰第 ${next.number} 層`}
                 </button>
-                <p className="mt-2 text-xs text-ink-soft">輸了只會用掉一次機會，奴隸和裝備不會損失</p>
+                <p className="mt-2 text-xs text-ink-soft">{dungeon.unlimited ? '輸了' : '輸了只會用掉一次機會，'}奴隸和裝備不會損失</p>
               </div>
             )}
             <Bench team={team} slaves={dungeon.slaves} onToggle={(id) => setEdited(toggleMember(team, id))} />

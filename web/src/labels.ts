@@ -70,6 +70,10 @@ export function errorMessage(err: unknown): string {
       return '你已經是最高出價者'
     case 'auction_ended':
       return '拍賣已結束'
+    case 'no_bids':
+      return '還沒有人出價，不能結標'
+    case 'auction_contested':
+      return '有其他玩家出過價，不能提前結標'
     case 'insufficient_gold':
       return '可用金幣不足'
     case 'level_bracket_mismatch':

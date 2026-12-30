@@ -52,6 +52,7 @@ func New(cfg config.Config, pool *pgxpool.Pool, svc *auction.Service, pub *notif
 	mux.HandleFunc("GET /api/auctions", s.listAuctions)
 	mux.HandleFunc("GET /api/auctions/{id}", s.getAuction)
 	mux.HandleFunc("POST /api/auctions/{id}/bids", s.placeBid)
+	mux.HandleFunc("POST /api/auctions/{id}/settle", s.settleAuctionNow)
 	mux.HandleFunc("GET /api/events", s.streamEvents)
 	mux.HandleFunc("GET /api/session", s.getSession)
 	mux.HandleFunc("POST /api/register", s.register)
@@ -71,9 +72,7 @@ func New(cfg config.Config, pool *pgxpool.Pool, svc *auction.Service, pub *notif
 		mux.HandleFunc("GET /api/users", s.listUsers)
 		mux.HandleFunc("POST /api/dev/refresh", s.devRefresh)
 	}
-	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, http.StatusNotFound, "not_found", "no such endpoint")
-	})
+	mux.HandleFunc("/api/", noSuchEndpoint)
 	// The session cookie is sent automatically by browsers, so state-changing
 	// requests from other origins must be refused.
 	csrf := http.NewCrossOriginProtection()
@@ -82,6 +81,10 @@ func New(cfg config.Config, pool *pgxpool.Pool, svc *auction.Service, pub *notif
 	}))
 	s.handler = s.middleware(s.limitRequests(csrf.Handler(mux)))
 	return s
+}
+
+func noSuchEndpoint(w http.ResponseWriter, _ *http.Request) {
+	writeError(w, http.StatusNotFound, "not_found", "no such endpoint")
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.handler.ServeHTTP(w, r) }

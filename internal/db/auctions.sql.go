@@ -96,6 +96,18 @@ func (q *Queries) CreateAuction(ctx context.Context, arg CreateAuctionParams) (C
 	return i, err
 }
 
+const endAuctionNow = `-- name: EndAuctionNow :one
+UPDATE auctions SET end_at = clock_timestamp() WHERE id = $1 AND status = 'active' RETURNING item_id
+`
+
+// For test players only (Service.SettleNow); the caller holds the row lock.
+func (q *Queries) EndAuctionNow(ctx context.Context, id int64) (int64, error) {
+	row := q.db.QueryRow(ctx, endAuctionNow, id)
+	var item_id int64
+	err := row.Scan(&item_id)
+	return item_id, err
+}
+
 const getAuctionPricing = `-- name: GetAuctionPricing :one
 SELECT id, start_price, current_price, top_bidder_id FROM auctions WHERE id = $1
 `

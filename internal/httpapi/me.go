@@ -24,6 +24,7 @@ type meJSON struct {
 	GoldAvailable int64  `json:"gold_available"`
 	GoldFrozen    int64  `json:"gold_frozen"`
 	InboxCount    int64  `json:"inbox_count"`
+	Tester        bool   `json:"tester"` // see config.Config.TestPlayers
 	XP            struct {
 		Current int64  `json:"current"` // progress since the last level-up
 		Needed  *int64 `json:"needed"`  // for the next level; null at the last level
@@ -65,6 +66,7 @@ func (s *Server) loadPlayers(ctx context.Context, ids []int64) ([]meJSON, error)
 		me := meJSON{
 			ID: u.ID, Name: u.Name, Level: int(u.Level), LevelBracket: auction.Bracket(int(u.Level)),
 			GoldAvailable: u.GoldAvailable, GoldFrozen: u.GoldFrozen, InboxCount: row.InboxCount,
+			Tester: s.cfg.IsTester(u.ID),
 		}
 		if need := s.auction.Rules().Levels.XPToNext(int(u.Level)); need > 0 {
 			// More than needed only after the settings changed; the next win uses it up.

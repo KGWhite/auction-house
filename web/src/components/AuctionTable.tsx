@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api, ApiError } from '../api'
 import { formatGold, parseAmount } from '../format'
-import { TIME_BAND_LABELS, TIME_BAND_STYLES, bidAcceptedMessage, bidErrorMessage, bracketLabel, itemTypeLabel } from '../labels'
+import { TIME_BAND_LABELS, TIME_BAND_STYLES, bidAcceptedMessage, bidErrorMessage, bracketLabel, errorMessage, itemTypeLabel } from '../labels'
 import type { Auction, Me, Viewer } from '../types'
 import { ItemArt } from './ItemArt'
 import { StatLine } from './StatLine'
@@ -154,6 +154,13 @@ function BidCell({ auction: a, me, viewer }: { auction: Auction; me: Me | undefi
     },
   })
 
+  // The row leaves the list when the auction has ended, and the inbox notice tells who won.
+  const settle = useMutation({
+    mutationFn: () => api.settleNow(viewer!, a.id),
+    onError: (err) => show({ kind: 'error', text: errorMessage(err) }),
+    onSettled: () => Promise.all(['auctions', 'me', 'inbox'].map((key) => queryClient.invalidateQueries({ queryKey: [key] }))),
+  })
+
   const submit = () => {
     const amount = parseAmount(value)
     if (amount === null) {
@@ -199,6 +206,11 @@ function BidCell({ auction: a, me, viewer }: { auction: Auction; me: Me | undefi
           {bid.isPending ? '送出中…' : a.is_mine ? '領先中' : '出價'}
         </button>
       </form>
+      {me?.tester && a.i_have_bid && (
+        <button type="button" className="btn-plain w-full px-4 py-1.5 text-sm lg:w-auto" disabled={settle.isPending} onClick={() => settle.mutate()}>
+          {settle.isPending ? '結標中…' : '立刻結標（測試）'}
+        </button>
+      )}
       {disabledReason && <div className="text-xs text-ink-soft">{disabledReason}</div>}
       {feedback && !outdated && (
         <div role="status" className={`text-xs ${feedback.kind === 'ok' ? 'font-medium text-laurel' : 'font-medium text-pompeii'}`}>

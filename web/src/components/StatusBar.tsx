@@ -56,6 +56,7 @@ export function StatusBar({ entrance, player, viewer, me, devMode, users, impers
                 <span className="font-semibold" data-testid="player-name">
                   {player.name}
                 </span>
+                {me?.tester && <span className="rounded-xs bg-gold px-2 py-0.5 text-xs font-bold text-ink">測試模式</span>}
                 <button
                   type="button"
                   className="cursor-pointer text-gold underline-offset-4 hover:underline"
